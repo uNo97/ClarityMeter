@@ -63,8 +63,9 @@ void ClarityMeterAudioProcessor::prepareToPlay (double sampleRate, int /*samples
     loudnessBlockEnergySum = 0.0;
     loudnessFifo.reset();
 
-    fftRing.fill (0.0f);
-    fftWriteIndex.store (0, std::memory_order_relaxed);
+    ringL.fill (0.0f);
+    ringR.fill (0.0f);
+    ringWriteIndex.store (0, std::memory_order_relaxed);
 
     // ~150 ms smoothing constant for stereo correlation
     corrCoeff = std::exp (-1.0 / (sampleRate * 0.15));
@@ -100,24 +101,26 @@ void ClarityMeterAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer,
     if (numChannels == 0 || numSamples == 0)
         return;
 
-    const float* left  = buffer.getReadPointer (0);
-    const float* right = (numChannels > 1) ? buffer.getReadPointer (1) : left;
+    float* outL = buffer.getWritePointer (0);
+    float* outR = (numChannels > 1) ? buffer.getWritePointer (1) : nullptr;
 
     float blockPeakL = 0.0f;
     float blockPeakR = 0.0f;
 
-    int writeIdx = fftWriteIndex.load (std::memory_order_relaxed);
+    int writeIdx = ringWriteIndex.load (std::memory_order_relaxed);
+    const int mode = monitorMode.load (std::memory_order_relaxed);
 
     for (int i = 0; i < numSamples; ++i)
     {
-        const float l = left[i];
-        const float r = right[i];
+        const float l = outL[i];
+        const float r = (outR != nullptr) ? outR[i] : l;
 
         blockPeakL = std::max (blockPeakL, std::abs (l));
         blockPeakR = std::max (blockPeakR, std::abs (r));
 
-        // Write mono sum to FFT ring buffer
-        fftRing[static_cast<size_t> (writeIdx)] = 0.5f * (l + r);
+        // Write stereo samples to ring buffers (always pre-monitor)
+        ringL[static_cast<size_t> (writeIdx)] = l;
+        ringR[static_cast<size_t> (writeIdx)] = r;
         writeIdx = (writeIdx + 1) & (fifoCapacity - 1);
 
         // K-weighted loudness energy accumulation
@@ -149,9 +152,26 @@ void ClarityMeterAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer,
         corrDot     = corrCoeff * corrDot     + (1.0 - corrCoeff) * (dl * dr);
         corrEnergyL = corrCoeff * corrEnergyL + (1.0 - corrCoeff) * (dl * dl);
         corrEnergyR = corrCoeff * corrEnergyR + (1.0 - corrCoeff) * (dr * dr);
+
+        // Audition monitor mode (only alters output when Mono or Side is selected)
+        if (outR != nullptr)
+        {
+            if (mode == MonitorMono)
+            {
+                const float mid = 0.5f * (l + r);
+                outL[i] = mid;
+                outR[i] = mid;
+            }
+            else if (mode == MonitorSide)
+            {
+                const float side = 0.5f * (l - r);
+                outL[i] = side;
+                outR[i] = -side;
+            }
+        }
     }
 
-    fftWriteIndex.store (writeIdx, std::memory_order_release);
+    ringWriteIndex.store (writeIdx, std::memory_order_release);
 
     // Smooth decay for instantaneous bar meters
     const float prevL = currentPeakL.load (std::memory_order_relaxed);
@@ -182,17 +202,18 @@ void ClarityMeterAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer,
     }
 }
 
-bool ClarityMeterAudioProcessor::copyLatestFftSamples (float* dest, int numSamples) const
+bool ClarityMeterAudioProcessor::copyLatestStereoSamples (float* destL, float* destR, int numSamples) const
 {
     if (numSamples <= 0 || numSamples > fifoCapacity)
         return false;
 
-    const int endIdx = fftWriteIndex.load (std::memory_order_acquire);
+    const int endIdx = ringWriteIndex.load (std::memory_order_acquire);
     int readIdx = (endIdx - numSamples) & (fifoCapacity - 1);
 
     for (int i = 0; i < numSamples; ++i)
     {
-        dest[i] = fftRing[static_cast<size_t> (readIdx)];
+        destL[i] = ringL[static_cast<size_t> (readIdx)];
+        destR[i] = ringR[static_cast<size_t> (readIdx)];
         readIdx = (readIdx + 1) & (fifoCapacity - 1);
     }
     return true;

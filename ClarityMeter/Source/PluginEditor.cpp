@@ -14,26 +14,45 @@ ClarityMeterAudioProcessorEditor::ClarityMeterAudioProcessorEditor (ClarityMeter
     : AudioProcessorEditor (&p), audioProcessor (p)
 {
     smoothedDb.fill (kMinDb);
+    smoothedSideDb.fill (kMinDb);
     peakHoldDb.fill (kMinDb);
     recentBlocks.fill (0.0f);
+    scopeL.fill (0.0f);
+    scopeR.fill (0.0f);
     integratedBlocks.reserve (36000);
 
-    auto styleButton = [] (juce::TextButton& b, bool isToggle, bool initialOn)
+    auto styleButton = [] (juce::TextButton& b, bool isToggle, bool initialOn, juce::Colour onCol)
     {
         b.setClickingTogglesState (isToggle);
         if (isToggle)
             b.setToggleState (initialOn, juce::dontSendNotification);
 
         b.setColour (juce::TextButton::buttonColourId,   Palette::pillBg);
-        b.setColour (juce::TextButton::buttonOnColourId, Palette::accentBlue);
+        b.setColour (juce::TextButton::buttonOnColourId, onCol);
         b.setColour (juce::TextButton::textColourOffId,  Palette::textPrimary);
         b.setColour (juce::TextButton::textColourOnId,   juce::Colours::white);
     };
 
-    styleButton (slopeButton,  false, false);
-    styleButton (holdButton,   true,  showPeakHold);
-    styleButton (freezeButton, true,  freezeSpectrum);
-    styleButton (resetButton,  false, false);
+    styleButton (monitorButton, false, false, Palette::meterAmber);
+    styleButton (msButton,      true,  showMidSide, Palette::meterTeal);
+    styleButton (slopeButton,   false, false, Palette::accentBlue);
+    styleButton (holdButton,    true,  showPeakHold, Palette::accentBlue);
+    styleButton (freezeButton,  true,  freezeSpectrum, Palette::accentBlue);
+    styleButton (resetButton,   false, false, Palette::accentBlue);
+
+    updateMonitorButtonStyle();
+
+    monitorButton.onClick = [this]
+    {
+        const int nextMode = (audioProcessor.getMonitorMode() + 1) % 3;
+        audioProcessor.setMonitorMode (nextMode);
+        updateMonitorButtonStyle();
+    };
+
+    msButton.onClick = [this]
+    {
+        showMidSide = msButton.getToggleState();
+    };
 
     slopeButton.onClick = [this]
     {
@@ -61,14 +80,16 @@ ClarityMeterAudioProcessorEditor::ClarityMeterAudioProcessorEditor (ClarityMeter
         resetAll();
     };
 
+    addAndMakeVisible (monitorButton);
+    addAndMakeVisible (msButton);
     addAndMakeVisible (slopeButton);
     addAndMakeVisible (holdButton);
     addAndMakeVisible (freezeButton);
     addAndMakeVisible (resetButton);
 
     setResizable (true, true);
-    setResizeLimits (720, 400, 1400, 860);
-    setSize (880, 470);
+    setResizeLimits (760, 480, 1480, 920);
+    setSize (920, 560);
 
     startTimerHz (45);
 }
@@ -76,6 +97,29 @@ ClarityMeterAudioProcessorEditor::ClarityMeterAudioProcessorEditor (ClarityMeter
 ClarityMeterAudioProcessorEditor::~ClarityMeterAudioProcessorEditor()
 {
     stopTimer();
+}
+
+void ClarityMeterAudioProcessorEditor::updateMonitorButtonStyle()
+{
+    const int mode = audioProcessor.getMonitorMode();
+    if (mode == ClarityMeterAudioProcessor::MonitorStereo)
+    {
+        monitorButton.setButtonText ("Mon: ST");
+        monitorButton.setColour (juce::TextButton::buttonColourId,  Palette::pillBg);
+        monitorButton.setColour (juce::TextButton::textColourOffId, Palette::textPrimary);
+    }
+    else if (mode == ClarityMeterAudioProcessor::MonitorMono)
+    {
+        monitorButton.setButtonText ("Mon: MONO");
+        monitorButton.setColour (juce::TextButton::buttonColourId,  Palette::meterAmber);
+        monitorButton.setColour (juce::TextButton::textColourOffId, juce::Colours::white);
+    }
+    else
+    {
+        monitorButton.setButtonText ("Mon: SIDE");
+        monitorButton.setColour (juce::TextButton::buttonColourId,  Palette::meterTeal);
+        monitorButton.setColour (juce::TextButton::textColourOffId, juce::Colours::white);
+    }
 }
 
 void ClarityMeterAudioProcessorEditor::resetAll()
@@ -96,7 +140,7 @@ void ClarityMeterAudioProcessorEditor::resetAll()
 void ClarityMeterAudioProcessorEditor::timerCallback()
 {
     if (! freezeSpectrum)
-        updateSpectrum();
+        updateSpectrumAndScope();
 
     updateLoudness();
 
@@ -120,16 +164,39 @@ void ClarityMeterAudioProcessorEditor::timerCallback()
     repaint();
 }
 
-void ClarityMeterAudioProcessorEditor::updateSpectrum()
+void ClarityMeterAudioProcessorEditor::updateSpectrumAndScope()
 {
     constexpr int N = ClarityMeterAudioProcessor::fftSize;
-    fftData.fill (0.0f);
-
-    if (! audioProcessor.copyLatestFftSamples (fftData.data(), N))
+    if (! audioProcessor.copyLatestStereoSamples (tempL.data(), tempR.data(), N))
         return;
 
-    window.multiplyWithWindowingTable (fftData.data(), static_cast<size_t> (N));
-    forwardFFT.performFrequencyOnlyForwardTransform (fftData.data());
+    // Copy latest 512 stereo samples for Vectorscope
+    const int offset = N - scopeSamples;
+    for (int i = 0; i < scopeSamples; ++i)
+    {
+        scopeL[static_cast<size_t> (i)] = tempL[static_cast<size_t> (offset + i)];
+        scopeR[static_cast<size_t> (i)] = tempR[static_cast<size_t> (offset + i)];
+    }
+
+    fftDataMid.fill (0.0f);
+    fftDataSide.fill (0.0f);
+
+    for (int i = 0; i < N; ++i)
+    {
+        const float l = tempL[static_cast<size_t> (i)];
+        const float r = tempR[static_cast<size_t> (i)];
+        fftDataMid[static_cast<size_t> (i)]  = 0.5f * (l + r);
+        fftDataSide[static_cast<size_t> (i)] = 0.5f * (l - r);
+    }
+
+    window.multiplyWithWindowingTable (fftDataMid.data(), static_cast<size_t> (N));
+    forwardFFT.performFrequencyOnlyForwardTransform (fftDataMid.data());
+
+    if (showMidSide)
+    {
+        window.multiplyWithWindowingTable (fftDataSide.data(), static_cast<size_t> (N));
+        forwardFFT.performFrequencyOnlyForwardTransform (fftDataSide.data());
+    }
 
     const double sr = audioProcessor.getCurrentSampleRate();
     const float slopeDbPerOct = (slopeMode == 0) ? 0.0f : (slopeMode == 1 ? 3.0f : 4.5f);
@@ -137,23 +204,19 @@ void ClarityMeterAudioProcessorEditor::updateSpectrum()
 
     for (int i = 1; i < N / 2; ++i)
     {
-        const float mag = fftData[static_cast<size_t> (i)] * normFactor;
-        float db = juce::Decibels::gainToDecibels (mag, kMinDb);
+        const float freq = static_cast<float> (i) * static_cast<float> (sr) / static_cast<float> (N);
+        const float tilt = (slopeDbPerOct > 0.0f && freq > 1.0f)
+                               ? (slopeDbPerOct * std::log2 (freq / 1000.0f))
+                               : 0.0f;
 
-        // Apply perceptual tilt pivoted around 1 kHz
-        if (slopeDbPerOct > 0.0f)
-        {
-            const float freq = static_cast<float> (i) * static_cast<float> (sr) / static_cast<float> (N);
-            if (freq > 1.0f)
-                db += slopeDbPerOct * std::log2 (freq / 1000.0f);
-        }
+        // Mid / Main spectrum (use -140 dB floor BEFORE tilt so silence never ramps upward)
+        const float magM = fftDataMid[static_cast<size_t> (i)] * normFactor;
+        float dbM = juce::Decibels::gainToDecibels (magM, -140.0f) + tilt;
+        dbM = juce::jlimit (kMinDb, kMaxDb, dbM);
 
-        db = juce::jlimit (kMinDb, kMaxDb, db);
-
-        // Fast attack, smooth release
-        const float prev = smoothedDb[static_cast<size_t> (i)];
-        const float alpha = (db > prev) ? 0.55f : 0.18f;
-        smoothedDb[static_cast<size_t> (i)] = prev + alpha * (db - prev);
+        const float prevM = smoothedDb[static_cast<size_t> (i)];
+        const float alphaM = (dbM > prevM) ? 0.55f : 0.18f;
+        smoothedDb[static_cast<size_t> (i)] = prevM + alphaM * (dbM - prevM);
 
         if (showPeakHold)
         {
@@ -162,6 +225,18 @@ void ClarityMeterAudioProcessorEditor::updateSpectrum()
                 hold = smoothedDb[static_cast<size_t> (i)];
             else
                 hold = juce::jmax (kMinDb, hold - 0.06f);
+        }
+
+        // Side spectrum
+        if (showMidSide)
+        {
+            const float magS = fftDataSide[static_cast<size_t> (i)] * normFactor;
+            float dbS = juce::Decibels::gainToDecibels (magS, -140.0f) + tilt;
+            dbS = juce::jlimit (kMinDb, kMaxDb, dbS);
+
+            const float prevS = smoothedSideDb[static_cast<size_t> (i)];
+            const float alphaS = (dbS > prevS) ? 0.55f : 0.18f;
+            smoothedSideDb[static_cast<size_t> (i)] = prevS + alphaS * (dbS - prevS);
         }
     }
 }
@@ -186,7 +261,6 @@ void ClarityMeterAudioProcessorEditor::updateLoudness()
         recentBlockWriteIdx = (recentBlockWriteIdx + 1) % static_cast<int> (recentBlocks.size());
         recentBlockCount = juce::jmin (recentBlockCount + 1, static_cast<int> (recentBlocks.size()));
 
-        // 400 ms Momentary window (4 x 100 ms blocks)
         if (recentBlockCount >= 4)
         {
             double sum4 = 0.0;
@@ -199,12 +273,10 @@ void ClarityMeterAudioProcessorEditor::updateLoudness()
             const double p400 = sum4 * 0.25;
             momentaryLufs = powerToLufs (p400);
 
-            // Absolute gate: > -70 LUFS (~ 1.172e-7)
             if (momentaryLufs > -70.0f && integratedBlocks.size() < 72000)
                 integratedBlocks.push_back (static_cast<float> (p400));
         }
 
-        // 3.0 s Short-Term window (30 x 100 ms blocks)
         if (recentBlockCount > 0)
         {
             double sum30 = 0.0;
@@ -218,7 +290,6 @@ void ClarityMeterAudioProcessorEditor::updateLoudness()
         }
     }
 
-    // ITU-R BS.1770-4 Relative Gating (-10 LU below ungated mean)
     if (! integratedBlocks.empty())
     {
         double ungatedSum = 0.0;
@@ -226,7 +297,7 @@ void ClarityMeterAudioProcessorEditor::updateLoudness()
             ungatedSum += p;
 
         const double ungatedMean = ungatedSum / static_cast<double> (integratedBlocks.size());
-        const double relThresholdPower = ungatedMean * 0.1; // -10 dB
+        const double relThresholdPower = ungatedMean * 0.1;
 
         double gatedSum = 0.0;
         int gatedCount = 0;
@@ -251,24 +322,28 @@ void ClarityMeterAudioProcessorEditor::resized()
     headerBounds = bounds.removeFromTop (40);
     bounds.removeFromTop (10);
 
-    const int sideWidth = juce::jlimit (225, 275, bounds.getWidth() / 3 - 20);
+    const int sideWidth = juce::jlimit (235, 290, bounds.getWidth() / 3 - 16);
     sidePanelBounds = bounds.removeFromRight (sideWidth);
     bounds.removeFromRight (12);
     spectrumCardBounds = bounds;
 
     // Header buttons (right aligned)
     auto btnRow = headerBounds.reduced (0, 5);
-    resetButton.setBounds  (btnRow.removeFromRight (66));
-    btnRow.removeFromRight (6);
-    freezeButton.setBounds (btnRow.removeFromRight (68));
-    btnRow.removeFromRight (6);
-    holdButton.setBounds   (btnRow.removeFromRight (84));
-    btnRow.removeFromRight (6);
-    slopeButton.setBounds  (btnRow.removeFromRight (104));
+    resetButton.setBounds   (btnRow.removeFromRight (60));
+    btnRow.removeFromRight (5);
+    freezeButton.setBounds  (btnRow.removeFromRight (64));
+    btnRow.removeFromRight (5);
+    holdButton.setBounds    (btnRow.removeFromRight (78));
+    btnRow.removeFromRight (5);
+    slopeButton.setBounds   (btnRow.removeFromRight (98));
+    btnRow.removeFromRight (5);
+    msButton.setBounds      (btnRow.removeFromRight (48));
+    btnRow.removeFromRight (5);
+    monitorButton.setBounds (btnRow.removeFromRight (88));
 
     spectrumPlotBounds = spectrumCardBounds.toFloat().withTrimmedLeft (42.0f)
                                                      .withTrimmedRight (16.0f)
-                                                     .withTrimmedTop (18.0f)
+                                                     .withTrimmedTop (22.0f)
                                                      .withTrimmedBottom (28.0f);
 }
 
@@ -339,11 +414,11 @@ void ClarityMeterAudioProcessorEditor::drawHeader (juce::Graphics& g, juce::Rect
 {
     g.setColour (Palette::textPrimary);
     g.setFont (juce::Font (juce::FontOptions (20.0f, juce::Font::bold)));
-    g.drawText ("ClarityMeter", area.getX(), area.getY(), 150, area.getHeight(), juce::Justification::centredLeft);
+    g.drawText ("ClarityMeter", area.getX(), area.getY(), 140, area.getHeight(), juce::Justification::centredLeft);
 
     g.setColour (Palette::textSecondary);
-    g.setFont (juce::Font (juce::FontOptions (12.5f)));
-    g.drawText ("Master Spectrum & LUFS", area.getX() + 132, area.getY() + 2, 180, area.getHeight(), juce::Justification::centredLeft);
+    g.setFont (juce::Font (juce::FontOptions (12.0f)));
+    g.drawText ("Spectrum, LUFS & Stereo", area.getX() + 132, area.getY() + 2, 180, area.getHeight(), juce::Justification::centredLeft);
 }
 
 void ClarityMeterAudioProcessorEditor::drawSpectrumCard (juce::Graphics& g, juce::Rectangle<int> area)
@@ -355,6 +430,24 @@ void ClarityMeterAudioProcessorEditor::drawSpectrumCard (juce::Graphics& g, juce
     g.drawRoundedRectangle (cardF, 10.0f, 1.0f);
 
     const auto plot = spectrumPlotBounds;
+
+    // Subtle legend in top-right of spectrum card
+    if (showMidSide)
+    {
+        const float ly = area.getY() + 6.0f;
+        const float rx = plot.getRight();
+        g.setFont (juce::Font (juce::FontOptions (10.5f, juce::Font::bold)));
+
+        g.setColour (Palette::accentBlue);
+        g.fillRoundedRectangle (rx - 102.0f, ly + 3.0f, 8.0f, 8.0f, 2.0f);
+        g.setColour (Palette::textSecondary);
+        g.drawText ("Mid", static_cast<int> (rx - 90.0f), static_cast<int> (ly), 30, 14, juce::Justification::centredLeft);
+
+        g.setColour (Palette::meterTeal);
+        g.fillRoundedRectangle (rx - 48.0f, ly + 3.0f, 8.0f, 8.0f, 2.0f);
+        g.setColour (Palette::textSecondary);
+        g.drawText ("Side", static_cast<int> (rx - 36.0f), static_cast<int> (ly), 34, 14, juce::Justification::centredLeft);
+    }
 
     // Horizontal dB grid
     g.setFont (juce::Font (juce::FontOptions (10.5f)));
@@ -388,7 +481,6 @@ void ClarityMeterAudioProcessorEditor::drawSpectrumCard (juce::Graphics& g, juce
                     32, 16, juce::Justification::centred);
     }
 
-    // Build spectrum paths (sampled per pixel for crisp, smooth curves)
     const double sr = audioProcessor.getCurrentSampleRate();
     constexpr int N = ClarityMeterAudioProcessor::fftSize;
     const int numBins = N / 2;
@@ -402,9 +494,7 @@ void ClarityMeterAudioProcessorEditor::drawSpectrumCard (juce::Graphics& g, juce
         return arr[static_cast<size_t> (b0)] * (1.0f - frac) + arr[static_cast<size_t> (b1)] * frac;
     };
 
-    juce::Path livePath;
-    juce::Path fillPath;
-    juce::Path holdPath;
+    juce::Path livePath, fillPath, sidePath, sideFillPath, holdPath;
 
     const int steps = juce::jmax (64, static_cast<int> (plot.getWidth() * 0.5f));
     for (int s = 0; s <= steps; ++s)
@@ -414,6 +504,7 @@ void ClarityMeterAudioProcessorEditor::drawSpectrumCard (juce::Graphics& g, juce
         const float f = xToFreq (x, plot);
 
         const float yLive = dbToY (sampleArrayAtFreq (smoothedDb, f), plot);
+        const float ySide = dbToY (sampleArrayAtFreq (smoothedSideDb, f), plot);
         const float yHold = dbToY (sampleArrayAtFreq (peakHoldDb, f), plot);
 
         if (s == 0)
@@ -421,43 +512,64 @@ void ClarityMeterAudioProcessorEditor::drawSpectrumCard (juce::Graphics& g, juce
             livePath.startNewSubPath (x, yLive);
             fillPath.startNewSubPath (x, plot.getBottom());
             fillPath.lineTo (x, yLive);
+
+            sidePath.startNewSubPath (x, ySide);
+            sideFillPath.startNewSubPath (x, plot.getBottom());
+            sideFillPath.lineTo (x, ySide);
+
             holdPath.startNewSubPath (x, yHold);
         }
         else
         {
             livePath.lineTo (x, yLive);
             fillPath.lineTo (x, yLive);
+
+            sidePath.lineTo (x, ySide);
+            sideFillPath.lineTo (x, ySide);
+
             holdPath.lineTo (x, yHold);
         }
     }
     fillPath.lineTo (plot.getRight(), plot.getBottom());
     fillPath.closeSubPath();
+    sideFillPath.lineTo (plot.getRight(), plot.getBottom());
+    sideFillPath.closeSubPath();
 
     {
         juce::Graphics::ScopedSaveState clipState (g);
         g.reduceClipRegion (plot.toNearestInt());
 
-        // Translucent gradient fill
-        juce::ColourGradient grad (Palette::accentBlue.withAlpha (0.20f), plot.getX(), plot.getY(),
+        // Mid fill
+        juce::ColourGradient grad (Palette::accentBlue.withAlpha (0.18f), plot.getX(), plot.getY(),
                                    Palette::accentBlue.withAlpha (0.02f), plot.getX(), plot.getBottom(), false);
         g.setGradientFill (grad);
         g.fillPath (fillPath);
 
+        // Side overlay fill & curve
+        if (showMidSide)
+        {
+            juce::ColourGradient sideGrad (Palette::meterTeal.withAlpha (0.16f), plot.getX(), plot.getY(),
+                                           Palette::meterTeal.withAlpha (0.01f), plot.getX(), plot.getBottom(), false);
+            g.setGradientFill (sideGrad);
+            g.fillPath (sideFillPath);
+
+            g.setColour (Palette::meterTeal.withAlpha (0.90f));
+            g.strokePath (sidePath, juce::PathStrokeType (1.45f));
+        }
+
         if (showPeakHold)
         {
-            g.setColour (Palette::accentSky.withAlpha (0.75f));
-            g.strokePath (holdPath, juce::PathStrokeType (1.25f));
+            g.setColour (Palette::accentSky.withAlpha (0.72f));
+            g.strokePath (holdPath, juce::PathStrokeType (1.2f));
         }
 
         g.setColour (Palette::accentBlue);
         g.strokePath (livePath, juce::PathStrokeType (1.85f));
     }
 
-    // Plot border
     g.setColour (Palette::borderSubtle);
     g.drawRect (plot, 1.0f);
 
-    // Interactive hover crosshair + readout badge
     if (isHoveringPlot)
     {
         const float f = xToFreq (hoverPos.x, plot);
@@ -493,97 +605,172 @@ void ClarityMeterAudioProcessorEditor::drawSidePanel (juce::Graphics& g, juce::R
     auto panel = area;
 
     // 1. Loudness Readout Card
-    auto lufsCard = panel.removeFromTop (188);
+    auto lufsCard = panel.removeFromTop (168);
     g.setColour (Palette::surfaceCard);
     g.fillRoundedRectangle (lufsCard.toFloat(), 10.0f);
     g.setColour (Palette::borderSubtle);
     g.drawRoundedRectangle (lufsCard.toFloat(), 10.0f, 1.0f);
 
-    auto inner = lufsCard.reduced (14, 12);
+    auto inner = lufsCard.reduced (14, 10);
 
-    // Integrated LUFS (primary hero number)
     g.setColour (Palette::textSecondary);
-    g.setFont (juce::Font (juce::FontOptions (10.5f, juce::Font::bold)));
-    g.drawText ("INTEGRATED LUFS", inner.removeFromTop (14), juce::Justification::centredLeft);
+    g.setFont (juce::Font (juce::FontOptions (10.0f, juce::Font::bold)));
+    g.drawText ("INTEGRATED LUFS", inner.removeFromTop (13), juce::Justification::centredLeft);
 
-    auto intRow = inner.removeFromTop (38);
+    auto intRow = inner.removeFromTop (34);
     g.setColour (Palette::textPrimary);
-    g.setFont (juce::Font (juce::FontOptions (30.0f, juce::Font::bold)));
+    g.setFont (juce::Font (juce::FontOptions (27.0f, juce::Font::bold)));
     g.drawText (formatLufs (integratedLufs), intRow, juce::Justification::centredLeft);
 
     g.setColour (Palette::textSecondary);
-    g.setFont (juce::Font (juce::FontOptions (12.0f)));
-    g.drawText ("LUFS", intRow.withTrimmedLeft (86).withTrimmedTop (10), juce::Justification::centredLeft);
+    g.setFont (juce::Font (juce::FontOptions (11.5f)));
+    g.drawText ("LUFS", intRow.withTrimmedLeft (80).withTrimmedTop (8), juce::Justification::centredLeft);
 
-    inner.removeFromTop (6);
+    inner.removeFromTop (5);
     g.setColour (Palette::gridLine);
     g.drawHorizontalLine (inner.getY(), static_cast<float> (inner.getX()), static_cast<float> (inner.getRight()));
-    inner.removeFromTop (8);
+    inner.removeFromTop (6);
 
-    // Short-Term & Momentary side by side
-    auto midRow = inner.removeFromTop (44);
+    auto midRow = inner.removeFromTop (38);
     auto leftHalf = midRow.removeFromLeft (midRow.getWidth() / 2);
     auto rightHalf = midRow;
 
     g.setColour (Palette::textSecondary);
-    g.setFont (juce::Font (juce::FontOptions (10.0f, juce::Font::bold)));
-    g.drawText ("SHORT-TERM", leftHalf.removeFromTop (13), juce::Justification::centredLeft);
-    g.drawText ("MOMENTARY",  rightHalf.removeFromTop (13), juce::Justification::centredLeft);
+    g.setFont (juce::Font (juce::FontOptions (9.5f, juce::Font::bold)));
+    g.drawText ("SHORT-TERM", leftHalf.removeFromTop (12), juce::Justification::centredLeft);
+    g.drawText ("MOMENTARY",  rightHalf.removeFromTop (12), juce::Justification::centredLeft);
 
     g.setColour (Palette::textPrimary);
-    g.setFont (juce::Font (juce::FontOptions (19.0f, juce::Font::bold)));
+    g.setFont (juce::Font (juce::FontOptions (17.5f, juce::Font::bold)));
     g.drawText (formatLufs (shortTermLufs), leftHalf, juce::Justification::centredLeft);
     g.drawText (formatLufs (momentaryLufs), rightHalf, juce::Justification::centredLeft);
 
-    inner.removeFromTop (6);
+    inner.removeFromTop (5);
     g.setColour (Palette::gridLine);
     g.drawHorizontalLine (inner.getY(), static_cast<float> (inner.getX()), static_cast<float> (inner.getRight()));
-    inner.removeFromTop (8);
+    inner.removeFromTop (6);
 
-    // Max Peak readout
     const float maxPk = audioProcessor.getMaxPeakDb();
     const bool isClipping = (maxPk >= -0.3f);
     auto pkRow = inner;
 
     g.setColour (Palette::textSecondary);
-    g.setFont (juce::Font (juce::FontOptions (10.5f, juce::Font::bold)));
-    g.drawText ("MAX PEAK", pkRow.removeFromLeft (80), juce::Justification::centredLeft);
+    g.setFont (juce::Font (juce::FontOptions (10.0f, juce::Font::bold)));
+    g.drawText ("MAX PEAK", pkRow.removeFromLeft (78), juce::Justification::centredLeft);
 
     g.setColour (isClipping ? Palette::meterRed : Palette::textPrimary);
-    g.setFont (juce::Font (juce::FontOptions (16.5f, juce::Font::bold)));
+    g.setFont (juce::Font (juce::FontOptions (15.5f, juce::Font::bold)));
     const juce::String pkStr = (maxPk <= -100.0f) ? "-inf dB" : (juce::String (maxPk, 1) + " dBFS");
     g.drawText (pkStr, pkRow, juce::Justification::centredRight);
 
-    panel.removeFromTop (12);
+    panel.removeFromTop (10);
 
-    // 2. Bottom Card: Stereo Peak Meter + Correlation
+    // 2. Stereo Field (Vectorscope + Correlation) Card
+    const int meterCardH = 98;
+    auto stereoCard = panel.removeFromTop (juce::jmax (150, panel.getHeight() - meterCardH - 10));
+    g.setColour (Palette::surfaceCard);
+    g.fillRoundedRectangle (stereoCard.toFloat(), 10.0f);
+    g.setColour (Palette::borderSubtle);
+    g.drawRoundedRectangle (stereoCard.toFloat(), 10.0f, 1.0f);
+
+    auto stereoInner = stereoCard.reduced (14, 10);
+    auto corrArea = stereoInner.removeFromBottom (42);
+    stereoInner.removeFromBottom (6);
+    drawVectorscope (g, stereoInner);
+    drawCorrelationBar (g, corrArea);
+
+    panel.removeFromTop (10);
+
+    // 3. Stereo Output Level Card
     g.setColour (Palette::surfaceCard);
     g.fillRoundedRectangle (panel.toFloat(), 10.0f);
     g.setColour (Palette::borderSubtle);
     g.drawRoundedRectangle (panel.toFloat(), 10.0f, 1.0f);
 
-    auto bottomInner = panel.reduced (14, 12);
-    auto corrArea = bottomInner.removeFromBottom (46);
-    bottomInner.removeFromBottom (10);
+    drawLevelMeter (g, panel.reduced (14, 10));
+}
 
-    drawLevelMeter (g, bottomInner);
-    drawCorrelationBar (g, corrArea);
+void ClarityMeterAudioProcessorEditor::drawVectorscope (juce::Graphics& g, juce::Rectangle<int> area)
+{
+    g.setColour (Palette::textSecondary);
+    g.setFont (juce::Font (juce::FontOptions (10.0f, juce::Font::bold)));
+    g.drawText ("STEREO FIELD (VECTORSCOPE)", area.removeFromTop (14), juce::Justification::centredLeft);
+    area.removeFromTop (4);
+
+    const auto box = area.toFloat();
+    g.setColour (Palette::bgCanvas);
+    g.fillRoundedRectangle (box, 6.0f);
+    g.setColour (Palette::borderSubtle);
+    g.drawRoundedRectangle (box, 6.0f, 1.0f);
+
+    const float cx = box.getCentreX();
+    const float cy = box.getCentreY();
+    const float rad = std::min (box.getWidth(), box.getHeight()) * 0.44f;
+
+    // Guide axes: M (vertical), S (horizontal), +L (-45 deg), +R (+45 deg)
+    g.setColour (Palette::gridLine);
+    g.drawLine (cx, cy - rad, cx, cy + rad, 1.0f);
+    g.drawLine (cx - rad, cy, cx + rad, cy, 1.0f);
+
+    const float diag = rad * 0.7071f;
+    g.drawLine (cx - diag, cy - diag, cx + diag, cy + diag, 1.0f);
+    g.drawLine (cx + diag, cy - diag, cx - diag, cy + diag, 1.0f);
+    g.drawEllipse (cx - rad, cy - rad, rad * 2.0f, rad * 2.0f, 1.0f);
+
+    // Axis labels
+    g.setColour (Palette::textSecondary);
+    g.setFont (juce::Font (juce::FontOptions (9.5f, juce::Font::bold)));
+    g.drawText ("L", static_cast<int> (cx - diag - 14.0f), static_cast<int> (cy - diag - 10.0f), 14, 12, juce::Justification::centred);
+    g.drawText ("R", static_cast<int> (cx + diag + 1.0f),  static_cast<int> (cy - diag - 10.0f), 14, 12, juce::Justification::centred);
+    g.drawText ("M", static_cast<int> (cx - 7.0f),         static_cast<int> (box.getY() + 1.0f), 14, 11, juce::Justification::centred);
+
+    // Draw Lissajous stereo cloud
+    juce::Graphics::ScopedSaveState clipState (g);
+    g.reduceClipRegion (box.toNearestInt().reduced (2));
+
+    juce::Path trace;
+    bool started = false;
+    for (int i = 0; i < scopeSamples; ++i)
+    {
+        const float l = scopeL[static_cast<size_t> (i)];
+        const float r = scopeR[static_cast<size_t> (i)];
+
+        // Soft-compressed visual scaling so quiet passages remain clear
+        const float m = std::tanh ((l + r) * 0.9f);
+        const float s = std::tanh ((r - l) * 0.9f);
+
+        const float px = cx + s * rad;
+        const float py = cy - m * rad;
+
+        if (! started)
+        {
+            trace.startNewSubPath (px, py);
+            started = true;
+        }
+        else
+        {
+            trace.lineTo (px, py);
+        }
+    }
+
+    g.setColour (Palette::accentBlue.withAlpha (0.65f));
+    g.strokePath (trace, juce::PathStrokeType (1.25f));
 }
 
 void ClarityMeterAudioProcessorEditor::drawLevelMeter (juce::Graphics& g, juce::Rectangle<int> area)
 {
     g.setColour (Palette::textSecondary);
-    g.setFont (juce::Font (juce::FontOptions (10.5f, juce::Font::bold)));
-    g.drawText ("STEREO OUTPUT (dBFS)", area.removeFromTop (16), juce::Justification::centredLeft);
-    area.removeFromTop (6);
+    g.setFont (juce::Font (juce::FontOptions (10.0f, juce::Font::bold)));
+    g.drawText ("STEREO OUTPUT (dBFS)", area.removeFromTop (14), juce::Justification::centredLeft);
+    area.removeFromTop (4);
 
     auto drawBar = [&] (juce::Rectangle<int> r, float dbVal, float holdDb, const char* chLabel)
     {
         g.setColour (Palette::textSecondary);
-        g.setFont (juce::Font (juce::FontOptions (11.0f, juce::Font::bold)));
-        g.drawText (chLabel, r.removeFromLeft (18), juce::Justification::centredLeft);
+        g.setFont (juce::Font (juce::FontOptions (10.5f, juce::Font::bold)));
+        g.drawText (chLabel, r.removeFromLeft (16), juce::Justification::centredLeft);
 
-        const auto track = r.toFloat().reduced (0.0f, 3.0f);
+        const auto track = r.toFloat().reduced (0.0f, 2.0f);
         g.setColour (Palette::pillBg);
         g.fillRoundedRectangle (track, 4.0f);
 
@@ -599,7 +786,6 @@ void ClarityMeterAudioProcessorEditor::drawLevelMeter (juce::Graphics& g, juce::
             g.fillRoundedRectangle (track.withWidth (fillW), 4.0f);
         }
 
-        // Peak hold tick
         const float holdNorm = juce::jlimit (0.0f, 1.0f, (holdDb + 60.0f) / 60.0f);
         if (holdNorm > 0.01f)
         {
@@ -609,37 +795,36 @@ void ClarityMeterAudioProcessorEditor::drawLevelMeter (juce::Graphics& g, juce::
         }
     };
 
-    const int barH = juce::jmin (26, (area.getHeight() - 22) / 2);
+    const int barH = juce::jmin (20, (area.getHeight() - 18) / 2);
     drawBar (area.removeFromTop (barH), displayPeakDbL, holdPeakDbL, "L");
-    area.removeFromTop (4);
+    area.removeFromTop (3);
     drawBar (area.removeFromTop (barH), displayPeakDbR, holdPeakDbR, "R");
 
-    // Scale ticks under bars
-    auto tickRow = area.removeFromTop (16).withTrimmedLeft (18);
+    auto tickRow = area.removeFromTop (14).withTrimmedLeft (16);
     g.setColour (Palette::textSecondary);
-    g.setFont (juce::Font (juce::FontOptions (9.5f)));
+    g.setFont (juce::Font (juce::FontOptions (9.0f)));
     const int ticks[] = { -60, -36, -24, -12, -6, 0 };
     for (int t : ticks)
     {
         const float norm = static_cast<float> (t + 60) / 60.0f;
         const int x = tickRow.getX() + static_cast<int> (norm * static_cast<float> (tickRow.getWidth()));
-        g.drawText (juce::String (t), x - 12, tickRow.getY(), 24, 14, juce::Justification::centred);
+        g.drawText (juce::String (t), x - 12, tickRow.getY(), 24, 13, juce::Justification::centred);
     }
 }
 
 void ClarityMeterAudioProcessorEditor::drawCorrelationBar (juce::Graphics& g, juce::Rectangle<int> area)
 {
-    auto titleRow = area.removeFromTop (16);
+    auto titleRow = area.removeFromTop (14);
     g.setColour (Palette::textSecondary);
-    g.setFont (juce::Font (juce::FontOptions (10.5f, juce::Font::bold)));
+    g.setFont (juce::Font (juce::FontOptions (9.5f, juce::Font::bold)));
     g.drawText ("PHASE CORRELATION", titleRow.removeFromLeft (130), juce::Justification::centredLeft);
 
     g.setColour (displayCorr < 0.0f ? Palette::meterRed : Palette::textPrimary);
-    g.setFont (juce::Font (juce::FontOptions (11.0f, juce::Font::bold)));
+    g.setFont (juce::Font (juce::FontOptions (10.5f, juce::Font::bold)));
     g.drawText (juce::String (displayCorr, 2), titleRow, juce::Justification::centredRight);
 
-    area.removeFromTop (4);
-    const auto track = area.removeFromTop (12).toFloat();
+    area.removeFromTop (3);
+    const auto track = area.removeFromTop (11).toFloat();
     g.setColour (Palette::pillBg);
     g.fillRoundedRectangle (track, 4.0f);
 
@@ -651,12 +836,11 @@ void ClarityMeterAudioProcessorEditor::drawCorrelationBar (juce::Graphics& g, ju
     const float w = std::max (2.0f, std::abs (valX - midX));
     g.fillRoundedRectangle (leftX, track.getY(), w, track.getHeight(), 3.0f);
 
-    // Center zero divider
     g.setColour (Palette::textSecondary);
     g.fillRect (midX - 0.5f, track.getY() - 1.0f, 1.0f, track.getHeight() + 2.0f);
 
     auto labelRow = area;
-    g.setFont (juce::Font (juce::FontOptions (9.5f)));
+    g.setFont (juce::Font (juce::FontOptions (9.0f)));
     g.drawText ("-1", labelRow, juce::Justification::centredLeft);
     g.drawText ("0",  labelRow, juce::Justification::centred);
     g.drawText ("+1", labelRow, juce::Justification::centredRight);

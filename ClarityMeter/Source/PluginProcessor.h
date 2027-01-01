@@ -11,8 +11,15 @@ class ClarityMeterAudioProcessor : public juce::AudioProcessor
 public:
     static constexpr int fftOrder = 12;              // 4096-point FFT
     static constexpr int fftSize  = 1 << fftOrder;   // 4096
-    static constexpr int fifoCapacity = 16384;       // Audio ring buffer for FFT
+    static constexpr int fifoCapacity = 16384;       // Stereo ring buffer capacity (power of 2)
     static constexpr int loudnessFifoCapacity = 64;  // 100 ms K-weighted block FIFO
+
+    enum MonitorMode
+    {
+        MonitorStereo = 0,
+        MonitorMono   = 1,
+        MonitorSide   = 2
+    };
 
     ClarityMeterAudioProcessor();
     ~ClarityMeterAudioProcessor() override = default;
@@ -41,8 +48,8 @@ public:
     void getStateInformation (juce::MemoryBlock& destData) override;
     void setStateInformation (const void* data, int sizeInBytes) override;
 
-    // UI-thread data readers
-    bool copyLatestFftSamples (float* dest, int numSamples) const;
+    // UI-thread stereo sample reader (used by FFT and Vectorscope)
+    bool copyLatestStereoSamples (float* destL, float* destR, int numSamples) const;
     int popLoudnessBlocks (float* dest, int maxBlocks);
 
     float getCurrentPeakL() const noexcept { return currentPeakL.load (std::memory_order_relaxed); }
@@ -50,6 +57,9 @@ public:
     float getMaxPeakDb() const noexcept    { return maxPeakDb.load (std::memory_order_relaxed); }
     float getCorrelation() const noexcept  { return stereoCorrelation.load (std::memory_order_relaxed); }
     double getCurrentSampleRate() const noexcept { return currentSampleRate.load (std::memory_order_relaxed); }
+
+    void setMonitorMode (int mode) noexcept { monitorMode.store (juce::jlimit (0, 2, mode), std::memory_order_relaxed); }
+    int getMonitorMode() const noexcept     { return monitorMode.load (std::memory_order_relaxed); }
 
     void resetMeters() noexcept;
 
@@ -86,16 +96,18 @@ private:
     juce::AbstractFifo loudnessFifo { loudnessFifoCapacity };
     std::array<float, loudnessFifoCapacity> loudnessRing {};
 
-    // Lock-free ring buffer for FFT samples (mono sum)
-    std::array<float, fifoCapacity> fftRing {};
-    std::atomic<int> fftWriteIndex { 0 };
+    // Lock-free stereo ring buffers for FFT & Vectorscope
+    std::array<float, fifoCapacity> ringL {};
+    std::array<float, fifoCapacity> ringR {};
+    std::atomic<int> ringWriteIndex { 0 };
 
-    // Meter atomics
+    // Meter & monitoring atomics
     std::atomic<float> currentPeakL { 0.0f };
     std::atomic<float> currentPeakR { 0.0f };
     std::atomic<float> maxPeakDb { -120.0f };
     std::atomic<float> stereoCorrelation { 1.0f };
     std::atomic<double> currentSampleRate { 48000.0 };
+    std::atomic<int> monitorMode { MonitorStereo };
 
     // Smoothed stereo correlation accumulators (audio thread only)
     double corrDot = 0.0;

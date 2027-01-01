@@ -21,13 +21,15 @@ public:
 
 private:
     void timerCallback() override;
-    void updateSpectrum();
+    void updateSpectrumAndScope();
     void updateLoudness();
     void resetAll();
+    void updateMonitorButtonStyle();
 
     void drawHeader (juce::Graphics& g, juce::Rectangle<int> area);
     void drawSpectrumCard (juce::Graphics& g, juce::Rectangle<int> area);
     void drawSidePanel (juce::Graphics& g, juce::Rectangle<int> area);
+    void drawVectorscope (juce::Graphics& g, juce::Rectangle<int> area);
     void drawLevelMeter (juce::Graphics& g, juce::Rectangle<int> area);
     void drawCorrelationBar (juce::Graphics& g, juce::Rectangle<int> area);
 
@@ -47,15 +49,25 @@ private:
         juce::dsp::WindowingFunction<float>::hann
     };
 
-    std::array<float, ClarityMeterAudioProcessor::fftSize * 2> fftData {};
+    std::array<float, ClarityMeterAudioProcessor::fftSize> tempL {};
+    std::array<float, ClarityMeterAudioProcessor::fftSize> tempR {};
+    std::array<float, ClarityMeterAudioProcessor::fftSize * 2> fftDataMid {};
+    std::array<float, ClarityMeterAudioProcessor::fftSize * 2> fftDataSide {};
+
     std::array<float, ClarityMeterAudioProcessor::fftSize / 2> smoothedDb {};
+    std::array<float, ClarityMeterAudioProcessor::fftSize / 2> smoothedSideDb {};
     std::array<float, ClarityMeterAudioProcessor::fftSize / 2> peakHoldDb {};
 
+    // Vectorscope stereo samples (latest 512 stereo pairs)
+    static constexpr int scopeSamples = 512;
+    std::array<float, scopeSamples> scopeL {};
+    std::array<float, scopeSamples> scopeR {};
+
     // Loudness state (UI thread, 100 ms blocks)
-    std::array<float, 30> recentBlocks {}; // last 3.0 s (30 x 100 ms)
+    std::array<float, 30> recentBlocks {};
     int recentBlockWriteIdx = 0;
     int recentBlockCount = 0;
-    std::vector<float> integratedBlocks;   // 400 ms sliding block powers for ITU-R BS.1770-4 gating
+    std::vector<float> integratedBlocks;
 
     float momentaryLufs  = -70.0f;
     float shortTermLufs  = -70.0f;
@@ -72,13 +84,16 @@ private:
 
     // Interactive options
     int slopeMode = 1; // 0 = Flat, 1 = +3.0 dB/oct, 2 = +4.5 dB/oct
+    bool showMidSide = true;
     bool showPeakHold = true;
     bool freezeSpectrum = false;
 
-    juce::TextButton slopeButton  { "Slope: +3 dB" };
-    juce::TextButton holdButton   { "Peak Hold" };
-    juce::TextButton freezeButton { "Freeze" };
-    juce::TextButton resetButton  { "Reset" };
+    juce::TextButton monitorButton { "Mon: ST" };
+    juce::TextButton msButton      { "M/S" };
+    juce::TextButton slopeButton   { "Slope: +3 dB" };
+    juce::TextButton holdButton    { "Peak Hold" };
+    juce::TextButton freezeButton  { "Freeze" };
+    juce::TextButton resetButton   { "Reset" };
 
     // Cached layout rectangles
     juce::Rectangle<int> headerBounds;
