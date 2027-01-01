@@ -26,7 +26,7 @@ jobs:
           }
 
       - name: Configure CMake
-    run: cmake -S "${{ steps.locate.outputs.src_dir }}" -B build -A x64
+        run: cmake -S "${{ steps.locate.outputs.src_dir }}" -B build -A x64
 
       - name: Build VST3 and Standalone (Release)
         run: cmake --build build --config Release --target ClarityMeter_VST3 ClarityMeter_Standalone --parallel
