@@ -1,0 +1,298 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>ClarityMeter — 实时频谱与响度监测 VST3 插件</title>
+<meta name="description" content="ClarityMeter：专为 FL Studio Master 轨设计的清爽极简风实时频谱与响度监测 VST3 插件（C++17 + JUCE 8）。">
+<style>
+  :root {
+    --bg: #0c0f16;
+    --panel: #141926;
+    --panel-2: #1a2032;
+    --line: rgba(255, 255, 255, .08);
+    --text: #e8ecf4;
+    --muted: #94a0b8;
+    --accent: #4f8cff;
+    --accent-2: #38d6a5;
+    --warn: #f5a524;
+    --radius: 16px;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html { scroll-behavior: smooth; }
+  body {
+    font-family: "PingFang SC", "Microsoft YaHei", "Segoe UI", system-ui, -apple-system, sans-serif;
+    background:
+      radial-gradient(1100px 500px at 85% -10%, rgba(79, 140, 255, .18), transparent 60%),
+      radial-gradient(900px 450px at -10% 10%, rgba(56, 214, 165, .10), transparent 55%),
+      var(--bg);
+    color: var(--text);
+    line-height: 1.7;
+    min-height: 100vh;
+  }
+  a { color: inherit; text-decoration: none; }
+  .wrap { max-width: 960px; margin: 0 auto; padding: 0 24px; }
+
+  /* 顶部 */
+  header {
+    display: flex; align-items: center; justify-content: space-between;
+    padding: 22px 0;
+  }
+  .brand { display: flex; align-items: center; gap: 10px; font-weight: 700; letter-spacing: .3px; }
+  .brand svg { width: 28px; height: 28px; }
+  .nav { display: flex; gap: 22px; font-size: 14px; color: var(--muted); }
+  .nav a:hover { color: var(--text); }
+
+  /* 主视觉 */
+  .hero { padding: 56px 0 36px; }
+  .badge {
+    display: inline-flex; align-items: center; gap: 8px;
+    font-size: 13px; color: var(--accent-2);
+    background: rgba(56, 214, 165, .1);
+    border: 1px solid rgba(56, 214, 165, .3);
+    padding: 5px 12px; border-radius: 999px; margin-bottom: 20px;
+  }
+  .badge .dot { width: 6px; height: 6px; border-radius: 50%; background: var(--accent-2); box-shadow: 0 0 8px var(--accent-2); }
+  h1 {
+    font-size: clamp(36px, 6vw, 58px);
+    line-height: 1.15; letter-spacing: -1px; font-weight: 800;
+    background: linear-gradient(90deg, #ffffff 0%, #b9c9ff 55%, #7fe8c8 100%);
+    -webkit-background-clip: text; background-clip: text; color: transparent;
+    margin-bottom: 16px;
+  }
+  .lead { color: var(--muted); font-size: 17px; max-width: 640px; margin-bottom: 30px; }
+  .lead strong { color: var(--text); font-weight: 600; }
+  .actions { display: flex; flex-wrap: wrap; gap: 14px; margin-bottom: 14px; }
+  .btn {
+    display: inline-flex; align-items: center; gap: 9px;
+    padding: 13px 24px; border-radius: 10px;
+    font-size: 15px; font-weight: 600;
+    transition: transform .15s ease, box-shadow .15s ease, background .15s ease;
+  }
+  .btn-primary {
+    background: linear-gradient(135deg, var(--accent), #3a6fe0);
+    color: #fff; box-shadow: 0 8px 26px rgba(79, 140, 255, .32);
+  }
+  .btn-primary:hover { transform: translateY(-2px); box-shadow: 0 12px 32px rgba(79, 140, 255, .45); }
+  .btn-ghost {
+    border: 1px solid var(--line); background: rgba(255, 255, 255, .03); color: var(--text);
+  }
+  .btn-ghost:hover { background: rgba(255, 255, 255, .07); }
+  .hint { font-size: 13px; color: var(--muted); }
+  .hint a { color: var(--accent); }
+  .hint a:hover { text-decoration: underline; }
+
+  /* 频谱装饰 */
+  .meter {
+    margin-top: 46px; height: 120px; border-radius: var(--radius);
+    background: linear-gradient(180deg, rgba(255,255,255,.05), rgba(255,255,255,.015));
+    border: 1px solid var(--line); position: relative; overflow: hidden;
+    display: flex; align-items: flex-end; gap: 4px; padding: 16px 18px;
+  }
+  .meter i {
+    flex: 1; border-radius: 3px 3px 0 0;
+    background: linear-gradient(180deg, var(--accent), rgba(79, 140, 255, .25));
+    animation: bounce 1.8s ease-in-out infinite;
+  }
+  .meter i:nth-child(odd) { background: linear-gradient(180deg, var(--accent-2), rgba(56, 214, 165, .2)); }
+  @keyframes bounce {
+    0%, 100% { height: 18%; } 50% { height: 92%; }
+  }
+  .meter::after {
+    content: ""; position: absolute; inset: 0;
+    background: repeating-linear-gradient(90deg, rgba(255,255,255,.03) 0 1px, transparent 1px 46px);
+    pointer-events: none;
+  }
+
+  /* 区块 */
+  section { padding: 42px 0; }
+  .sec-title { font-size: 13px; letter-spacing: 2px; color: var(--accent); text-transform: uppercase; margin-bottom: 10px; font-weight: 700; }
+  h2 { font-size: 26px; margin-bottom: 22px; letter-spacing: -.4px; }
+
+  .grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 16px; }
+  .card {
+    background: linear-gradient(180deg, var(--panel), var(--panel-2));
+    border: 1px solid var(--line); border-radius: var(--radius);
+    padding: 22px 20px;
+  }
+  .card .ico {
+    width: 38px; height: 38px; border-radius: 10px; margin-bottom: 14px;
+    display: flex; align-items: center; justify-content: center;
+    background: rgba(79, 140, 255, .14); color: var(--accent); font-size: 18px;
+  }
+  .card:nth-child(2) .ico, .card:nth-child(5) .ico { background: rgba(56, 214, 165, .13); color: var(--accent-2); }
+  .card:nth-child(4) .ico { background: rgba(245, 165, 36, .13); color: var(--warn); }
+  .card h3 { font-size: 15.5px; margin-bottom: 7px; }
+  .card p { font-size: 13.5px; color: var(--muted); }
+
+  /* 安装步骤 */
+  .steps { display: grid; grid-template-columns: repeat(3, 1fr); gap: 16px; counter-reset: step; }
+  .step {
+    position: relative; padding: 26px 20px 20px;
+    background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius);
+  }
+  .step::before {
+    counter-increment: step; content: counter(step);
+    position: absolute; top: -14px; left: 18px;
+    width: 30px; height: 30px; border-radius: 50%;
+    display: flex; align-items: center; justify-content: center;
+    font-size: 14px; font-weight: 700; color: #fff;
+    background: linear-gradient(135deg, var(--accent), #3a6fe0);
+    box-shadow: 0 6px 16px rgba(79, 140, 255, .35);
+  }
+  .step h3 { font-size: 15px; margin: 8px 0 7px; }
+  .step p { font-size: 13px; color: var(--muted); }
+  code {
+    font-family: Consolas, "Cascadia Code", monospace; font-size: 12.5px;
+    background: rgba(255, 255, 255, .07); border: 1px solid var(--line);
+    padding: 1px 6px; border-radius: 5px; color: #cfe0ff;
+    word-break: break-all;
+  }
+
+  /* 注意条 */
+  .note {
+    margin-top: 18px; display: flex; gap: 10px;
+    background: rgba(245, 165, 36, .08); border: 1px solid rgba(245, 165, 36, .25);
+    border-radius: 12px; padding: 13px 16px; font-size: 13.5px; color: #e9c98f;
+  }
+  .note.live { background: rgba(56, 214, 165, .07); border-color: rgba(56, 214, 165, .25); color: #a8e8d0; }
+  .note b { color: inherit; }
+
+  /* 页脚 */
+  footer {
+    border-top: 1px solid var(--line); margin-top: 30px;
+    padding: 26px 0 40px; font-size: 13px; color: var(--muted);
+    display: flex; flex-wrap: wrap; justify-content: space-between; gap: 10px;
+  }
+  footer a { color: var(--accent); }
+  footer a:hover { text-decoration: underline; }
+
+  @media (max-width: 760px) {
+    .grid, .steps { grid-template-columns: 1fr; }
+    .nav { display: none; }
+    .hero { padding-top: 34px; }
+  }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <div class="brand">
+      <svg viewBox="0 0 32 32" fill="none" aria-hidden="true">
+        <rect x="3" y="12" width="4" height="14" rx="2" fill="#4f8cff"/>
+        <rect x="10" y="6" width="4" height="20" rx="2" fill="#38d6a5"/>
+        <rect x="17" y="10" width="4" height="16" rx="2" fill="#4f8cff"/>
+        <rect x="24" y="15" width="4" height="11" rx="2" fill="#38d6a5"/>
+      </svg>
+      ClarityMeter
+    </div>
+    <nav class="nav">
+      <a href="#features">功能</a>
+      <a href="#install">安装</a>
+      <a href="#download">下载</a>
+      <a href="https://github.com/uNo97/ClarityMeter" target="_blank" rel="noopener">GitHub</a>
+    </nav>
+  </header>
+
+  <section class="hero">
+    <div class="badge"><span class="dot"></span> VST3 · Windows · 免费</div>
+    <h1>ClarityMeter</h1>
+    <p class="lead">
+      专为 <strong>FL Studio Master 轨</strong>设计的清爽极简风
+      <strong>实时频谱与响度监测 VST3 插件</strong>。基于 C++17 + JUCE 8 编写，
+      零染色直通、无额外延迟，让你一眼看清混音里的频谱与响度。
+    </p>
+    <div class="actions">
+      <a class="btn btn-primary" href="https://github.com/uNo97/ClarityMeter/releases/latest" target="_blank" rel="noopener">
+        下载 Windows 版 VST3
+      </a>
+      <a class="btn btn-ghost" href="https://github.com/uNo97/ClarityMeter" target="_blank" rel="noopener">
+        查看源码
+      </a>
+    </div>
+    <p class="hint">下载遇到问题？点这里看 <a href="https://github.com/uNo97/ClarityMeter/actions" target="_blank" rel="noopener">Actions 构建记录</a>。</p>
+
+    <div class="meter" aria-hidden="true">
+      <i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i>
+      <i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i>
+      <i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i>
+    </div>
+  </section>
+
+  <section id="features">
+    <div class="sec-title">Features</div>
+    <h2>它能做什么</h2>
+    <div class="grid">
+      <div class="card">
+        <div class="ico">∿</div>
+        <h3>实时 FFT 频谱分析</h3>
+        <p>4096 点 FFT、20 Hz–20 kHz 对数频率轴、Hann 窗平滑，支持 Flat / +3 dB/oct / +4.5 dB/oct 斜率、Peak Hold 与 Freeze。</p>
+      </div>
+      <div class="card">
+        <div class="ico">●</div>
+        <h3>鼠标悬停精准读数</h3>
+        <p>在频谱区移动鼠标，实时显示当前频率、对应音高（如 <code>440 Hz (A4)</code>）及 dB 值。</p>
+      </div>
+      <div class="card">
+        <div class="ico">LU</div>
+        <h3>ITU-R BS.1770-4 响度表</h3>
+        <p>K 加权响度测量，同时显示 Integrated、Short-Term（3 秒）、Momentary（400 ms）LUFS，带标准门限与一键 Reset。</p>
+      </div>
+      <div class="card">
+        <div class="ico">LR</div>
+        <h3>立体声电平与相位</h3>
+        <p>L/R 实时电平条 + 峰值保持 + Max Peak 削波红警（≥ -0.3 dBFS），底部附带 -1 至 +1 相位相关性条。</p>
+      </div>
+      <div class="card">
+        <div class="ico">⇢</div>
+        <h3>零染色直通</h3>
+        <p>纯监测插件，不改动音频信号，无额外延迟，放心挂在 Master 轨。</p>
+      </div>
+      <div class="card">
+        <div class="ico">⌘</div>
+        <h3>开源 · 可自编译</h3>
+        <p>代码托管在 GitHub，支持 GitHub Actions 云端构建，也可以在本机用 CMake 编译。</p>
+      </div>
+    </div>
+  </section>
+
+  <section id="install">
+    <div class="sec-title">Install</div>
+    <h2>安装到 FL Studio</h2>
+    <div class="steps">
+      <div class="step">
+        <h3>放进 VST3 目录</h3>
+        <p>解压下载的压缩包，把整个 <code>ClarityMeter.vst3</code> 文件夹复制到 <code>C:\Program Files\Common Files\VST3\</code>。</p>
+      </div>
+      <div class="step">
+        <h3>扫描插件</h3>
+        <p>打开 FL Studio → <b>Options → Manage plugins</b> → 点击 <b>Find installed plugins</b>，扫描完成后勾选 <b>ClarityMeter</b>。</p>
+      </div>
+      <div class="step">
+        <h3>加载到 Master 轨</h3>
+        <p>在混音台 <b>Master</b> 轨的插槽里加载 ClarityMeter，开始监测你的混音。</p>
+      </div>
+    </div>
+  </section>
+
+  <section id="download">
+    <div class="sec-title">Download</div>
+    <h2>获取最新版本</h2>
+    <div class="actions">
+      <a class="btn btn-primary" href="https://github.com/uNo97/ClarityMeter/releases/latest" target="_blank" rel="noopener">
+        前往 Releases 下载
+      </a>
+      <a class="btn btn-ghost" href="https://github.com/uNo97/ClarityMeter/actions" target="_blank" rel="noopener">
+        查看云端构建
+      </a>
+    </div>
+    <p class="hint">源码与问题反馈：<a href="https://github.com/uNo97/ClarityMeter" target="_blank" rel="noopener">github.com/uNo97/ClarityMeter</a></p>
+  </section>
+
+  <footer>
+    <span>© 2027 ClarityMeter · 由 uNo97 制作</span>
+    <span><a href="https://github.com/uNo97/ClarityMeter" target="_blank" rel="noopener">GitHub 仓库</a></span>
+  </footer>
+</div>
+</body>
+</html>
