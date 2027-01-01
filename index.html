@@ -78,32 +78,77 @@
 
   <main id="top" class="mx-auto max-w-[1160px] px-5 sm:px-8">
 
-    <!-- SCREEN 1: Calm, Spacious Hero (Only essentials + Download) -->
-    <section class="flex min-h-[78vh] flex-col justify-center border-b border-line py-20">
-      <div class="max-w-2xl">
-        <p class="font-mono text-[11px] uppercase tracking-[0.2em] text-slate2">
-          VST3 · Windows 64-bit · Free &amp; Open Source
-        </p>
+    <!-- SCREEN 1: Balanced Architectural Hero (Essentials + Download + Acoustic Technical Plate) -->
+    <section class="flex min-h-[74vh] flex-col justify-between border-b border-line py-12 sm:py-16">
+      <div class="my-auto grid grid-cols-1 items-center gap-10 lg:grid-cols-12 lg:gap-12">
+        <!-- Left: Core Info & Download -->
+        <div class="lg:col-span-6">
+          <p class="font-mono text-[11px] uppercase tracking-[0.2em] text-slate2">
+            VST3 · Windows 64-bit · Free &amp; Open Source
+          </p>
 
-        <h1 class="mt-5 text-5xl font-light tracking-[-0.04em] text-ink sm:text-7xl lg:text-[82px] lg:leading-[1.02]">
-          ClarityMeter
-        </h1>
+          <h1 class="mt-4 text-5xl font-light tracking-[-0.04em] text-ink sm:text-6xl lg:text-[74px] lg:leading-[1.03]">
+            ClarityMeter
+          </h1>
 
-        <p class="mt-6 max-w-lg text-base leading-relaxed text-slate2 sm:text-lg">
-          实时频谱、LUFS 响度与立体声监测插件。零延迟直通，为 FL Studio 母带轨设计。
-        </p>
+          <p class="mt-5 max-w-md text-base leading-relaxed text-slate2 sm:text-[17px]">
+            实时频谱、LUFS 响度与立体声监测插件。零延迟直通，为 FL Studio 母带轨设计。
+          </p>
 
-        <div class="mt-10 flex flex-wrap items-center gap-3.5">
-          <a href="https://github.com/uNo97/ClarityMeter/releases/latest/download/ClarityMeter-Windows-VST3.zip" download="ClarityMeter-Windows-VST3.zip"
-             class="inline-flex items-center gap-3 bg-ink px-6 py-3.5 font-mono text-xs uppercase tracking-[0.12em] text-white transition hover:bg-accent">
-            <span>下载 Windows VST3</span>
-            <span>↓</span>
+          <div class="mt-9 flex flex-wrap items-center gap-3.5">
+            <a href="https://github.com/uNo97/ClarityMeter/releases/latest/download/ClarityMeter-Windows-VST3.zip" download="ClarityMeter-Windows-VST3.zip"
+               class="inline-flex items-center gap-3 bg-ink px-6 py-3.5 font-mono text-xs uppercase tracking-[0.12em] text-white transition hover:bg-accent">
+              <span>下载 Windows VST3</span>
+              <span>↓</span>
+            </a>
+            <a href="#meter"
+               class="inline-flex items-center gap-2 border border-line2 bg-white px-5 py-3.5 font-mono text-xs uppercase tracking-[0.12em] text-ink transition hover:border-ink">
+              <span>试听实时频谱</span>
+              <span>↓</span>
+            </a>
+          </div>
+        </div>
+
+        <!-- Right: Minimalist Acoustic Blueprint Plate -->
+        <div class="lg:col-span-6">
+          <a href="#meter" class="group block border border-line2 bg-[#F4F7FA] p-3 transition hover:border-ink">
+            <div class="border border-[#DCE4EE] bg-white p-3.5">
+              <div class="mb-2.5 flex items-center justify-between font-mono text-[10px] uppercase tracking-[0.12em] text-slate2">
+                <span>FIG. 01 — MID / SIDE ACOUSTIC FIELD</span>
+                <span class="text-ink transition group-hover:text-accent">进入演示 ↓</span>
+              </div>
+              <div class="relative h-[230px] w-full sm:h-[260px]">
+                <canvas id="heroPlateCanvas" class="block h-full w-full"></canvas>
+              </div>
+              <div class="mt-2.5 flex items-center justify-between border-t border-[#E6EDF5] pt-2 font-mono text-[10px] text-slate2">
+                <div class="flex items-center gap-3">
+                  <span class="flex items-center gap-1"><span class="inline-block h-1.5 w-1.5 bg-accent"></span>MID</span>
+                  <span class="flex items-center gap-1"><span class="inline-block h-1.5 w-1.5 bg-teal2"></span>SIDE</span>
+                </div>
+                <span>20 HZ – 20 KHZ · +3 DB/OCT</span>
+              </div>
+            </div>
           </a>
-          <a href="#meter"
-             class="inline-flex items-center gap-2 border border-line2 bg-white px-5 py-3.5 font-mono text-xs uppercase tracking-[0.12em] text-ink transition hover:border-ink">
-            <span>试听实时频谱</span>
-            <span>↓</span>
-          </a>
+        </div>
+      </div>
+
+      <!-- Grounded Minimal Metadata Strip -->
+      <div class="mt-12 grid grid-cols-2 gap-4 border-t border-line pt-5 font-mono sm:grid-cols-4">
+        <div>
+          <div class="text-[10px] uppercase tracking-[0.14em] text-slate2">Version</div>
+          <div class="mt-1 text-xs font-medium text-ink">v2.0 Latest</div>
+        </div>
+        <div>
+          <div class="text-[10px] uppercase tracking-[0.14em] text-slate2">Format</div>
+          <div class="mt-1 text-xs font-medium text-ink">VST3 · 2.6 MB</div>
+        </div>
+        <div>
+          <div class="text-[10px] uppercase tracking-[0.14em] text-slate2">Latency</div>
+          <div class="mt-1 text-xs font-medium text-ink">0 samples</div>
+        </div>
+        <div>
+          <div class="text-[10px] uppercase tracking-[0.14em] text-slate2">Author</div>
+          <div class="mt-1 text-xs font-medium text-ink">z7uQ</div>
         </div>
       </div>
     </section>
@@ -1090,8 +1135,140 @@
         }
       }
 
+      const heroPlateCanvas = document.getElementById('heroPlateCanvas');
+      const hCtx = heroPlateCanvas ? heroPlateCanvas.getContext('2d') : null;
+      let heroT = 0;
+
+      function resizeHeroPlate() {
+        if (!heroPlateCanvas || !hCtx) return;
+        const dpr = Math.min(window.devicePixelRatio || 1, 2);
+        const w = heroPlateCanvas.clientWidth;
+        const h = heroPlateCanvas.clientHeight;
+        if (w > 0 && h > 0) {
+          heroPlateCanvas.width = Math.round(w * dpr);
+          heroPlateCanvas.height = Math.round(h * dpr);
+          hCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
+        }
+      }
+      window.addEventListener('resize', resizeHeroPlate);
+      resizeHeroPlate();
+
+      function drawHeroPlate() {
+        if (!heroPlateCanvas || !hCtx) return;
+        const w = heroPlateCanvas.clientWidth;
+        const h = heroPlateCanvas.clientHeight;
+        if (w <= 0 || h <= 0) return;
+
+        heroT += 0.012;
+        hCtx.clearRect(0, 0, w, h);
+
+        const padL = 8, padR = 8, padT = 10, padB = 20;
+        const pw = w - padL - padR;
+        const ph = h - padT - padB;
+
+        // Subtle architectural grid
+        hCtx.strokeStyle = '#EEF2F7';
+        hCtx.lineWidth = 1;
+        const freqs = [30, 100, 300, 1000, 3000, 10000];
+        const labels = ['30', '100', '300', '1k', '3k', '10k'];
+        const logMin = Math.log10(20), logSpan = Math.log10(20000) - logMin;
+        freqs.forEach((f, idx) => {
+          const x = padL + ((Math.log10(f) - logMin) / logSpan) * pw;
+          hCtx.beginPath();
+          hCtx.moveTo(x, padT);
+          hCtx.lineTo(x, padT + ph);
+          hCtx.stroke();
+          hCtx.fillStyle = '#94A3B8';
+          hCtx.font = '400 9.5px "IBM Plex Mono", monospace';
+          hCtx.textAlign = 'center';
+          hCtx.fillText(labels[idx], x, padT + ph + 13);
+        });
+        for (let r = 0; r <= 4; r++) {
+          const y = padT + (ph / 4) * r;
+          hCtx.beginPath();
+          hCtx.moveTo(padL, y);
+          hCtx.lineTo(padL + pw, y);
+          hCtx.stroke();
+        }
+
+        // Minimalist corner vectorscope reticle
+        const rCx = padL + pw - 34, rCy = padT + 34, rRad = 24;
+        hCtx.strokeStyle = '#E2E8F0';
+        hCtx.beginPath();
+        hCtx.arc(rCx, rCy, rRad, 0, Math.PI * 2);
+        hCtx.moveTo(rCx - rRad, rCy); hCtx.lineTo(rCx + rRad, rCy);
+        hCtx.moveTo(rCx, rCy - rRad); hCtx.lineTo(rCx, rCy + rRad);
+        hCtx.stroke();
+
+        // Draw smooth Mid & Side contours (reacts subtly when playing, otherwise calm architectural wave)
+        const steps = 96;
+        const midPts = [];
+        const sidePts = [];
+        for (let i = 0; i <= steps; i++) {
+          const u = i / steps;
+          const x = padL + u * pw;
+          let mVal, sVal;
+          if (state.isPlaying && smoothedMid && smoothedMid.length > 0) {
+            const sr = audioCtx ? audioCtx.sampleRate : 48000;
+            const freq = Math.pow(10, logMin + u * logSpan);
+            const idx = Math.max(1, Math.min(smoothedMid.length - 1, Math.round((freq * FFT_SIZE) / sr)));
+            mVal = Math.max(0.04, Math.min(0.94, (smoothedMid[idx] - MIN_DB) / (MAX_DB - MIN_DB)));
+            sVal = Math.max(0.02, Math.min(0.88, (smoothedSide[idx] - MIN_DB) / (MAX_DB - MIN_DB)));
+          } else {
+            const sub = 0.24 * Math.exp(-Math.pow((u - 0.14) / 0.09, 2));
+            const body = 0.18 * Math.exp(-Math.pow((u - 0.48) / 0.22, 2));
+            const air = 0.20 * Math.exp(-Math.pow((u - 0.78) / 0.13, 2));
+            const breath = 0.035 * Math.sin(u * 9.0 - heroT * 1.4) + 0.02 * Math.cos(u * 17.0 + heroT * 0.9);
+            mVal = 0.34 + sub + body + air + breath - 0.16 * Math.pow(u - 0.45, 2);
+            const sideEnv = Math.max(0, (u - 0.12) / 0.88);
+            sVal = 0.18 + sideEnv * (0.28 + 0.16 * Math.exp(-Math.pow((u - 0.72) / 0.16, 2)) + 0.03 * Math.cos(u * 11.0 - heroT * 1.1));
+          }
+          midPts.push([x, padT + ph * (1 - mVal)]);
+          sidePts.push([x, padT + ph * (1 - sVal)]);
+        }
+
+        // Soft fill under Mid
+        const grad = hCtx.createLinearGradient(0, padT, 0, padT + ph);
+        grad.addColorStop(0, 'rgba(37, 99, 235, 0.11)');
+        grad.addColorStop(1, 'rgba(37, 99, 235, 0.01)');
+        hCtx.beginPath();
+        hCtx.moveTo(midPts[0][0], padT + ph);
+        midPts.forEach(([x, y]) => hCtx.lineTo(x, y));
+        hCtx.lineTo(midPts[midPts.length - 1][0], padT + ph);
+        hCtx.closePath();
+        hCtx.fillStyle = grad;
+        hCtx.fill();
+
+        // Side curve
+        hCtx.beginPath();
+        sidePts.forEach(([x, y], i) => (i === 0 ? hCtx.moveTo(x, y) : hCtx.lineTo(x, y)));
+        hCtx.strokeStyle = 'rgba(13, 148, 136, 0.85)';
+        hCtx.lineWidth = 1.4;
+        hCtx.stroke();
+
+        // Mid curve
+        hCtx.beginPath();
+        midPts.forEach(([x, y], i) => (i === 0 ? hCtx.moveTo(x, y) : hCtx.lineTo(x, y)));
+        hCtx.strokeStyle = '#2563EB';
+        hCtx.lineWidth = 1.7;
+        hCtx.stroke();
+
+        // Minimalist Lissajous trace inside corner reticle
+        hCtx.beginPath();
+        for (let k = 0; k <= 40; k++) {
+          const a = (k / 40) * Math.PI * 2;
+          const lx = rCx + Math.sin(a * 2 + heroT * 1.3) * (rRad * 0.52);
+          const ly = rCy + Math.sin(a * 3 - heroT * 0.9) * (rRad * 0.62);
+          if (k === 0) hCtx.moveTo(lx, ly); else hCtx.lineTo(lx, ly);
+        }
+        hCtx.strokeStyle = 'rgba(37, 99, 235, 0.6)';
+        hCtx.lineWidth = 1.1;
+        hCtx.stroke();
+      }
+
       function loop() {
         updateDSP();
+        drawHeroPlate();
         drawSpectrum();
         drawScope();
         requestAnimationFrame(loop);
