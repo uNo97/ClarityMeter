@@ -1,299 +1,869 @@
 <!DOCTYPE html>
-<html lang="zh-CN">
+<html lang="zh-CN" class="scroll-smooth">
 <head>
-<meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>ClarityMeter — 实时频谱与响度监测 VST3 插件</title>
-<meta name="description" content="ClarityMeter：专为 FL Studio Master 轨设计的清爽极简风实时频谱与响度监测 VST3 插件（C++17 + JUCE 8）。">
-<style>
-  :root {
-    --bg: #0c0f16;
-    --panel: #141926;
-    --panel-2: #1a2032;
-    --line: rgba(255, 255, 255, .08);
-    --text: #e8ecf4;
-    --muted: #94a0b8;
-    --accent: #4f8cff;
-    --accent-2: #38d6a5;
-    --warn: #f5a524;
-    --radius: 16px;
-  }
-  * { box-sizing: border-box; margin: 0; padding: 0; }
-  html { scroll-behavior: smooth; }
-  body {
-    font-family: "PingFang SC", "Microsoft YaHei", "Segoe UI", system-ui, -apple-system, sans-serif;
-    background:
-      radial-gradient(1100px 500px at 85% -10%, rgba(79, 140, 255, .18), transparent 60%),
-      radial-gradient(900px 450px at -10% 10%, rgba(56, 214, 165, .10), transparent 55%),
-      var(--bg);
-    color: var(--text);
-    line-height: 1.7;
-    min-height: 100vh;
-  }
-  a { color: inherit; text-decoration: none; }
-  .wrap { max-width: 960px; margin: 0 auto; padding: 0 24px; }
-
-  /* 顶部 */
-  header {
-    display: flex; align-items: center; justify-content: space-between;
-    padding: 22px 0;
-  }
-  .brand { display: flex; align-items: center; gap: 10px; font-weight: 700; letter-spacing: .3px; }
-  .brand svg { width: 28px; height: 28px; }
-  .nav { display: flex; gap: 22px; font-size: 14px; color: var(--muted); }
-  .nav a:hover { color: var(--text); }
-
-  /* 主视觉 */
-  .hero { padding: 56px 0 36px; }
-  .badge {
-    display: inline-flex; align-items: center; gap: 8px;
-    font-size: 13px; color: var(--accent-2);
-    background: rgba(56, 214, 165, .1);
-    border: 1px solid rgba(56, 214, 165, .3);
-    padding: 5px 12px; border-radius: 999px; margin-bottom: 20px;
-  }
-  .badge .dot { width: 6px; height: 6px; border-radius: 50%; background: var(--accent-2); box-shadow: 0 0 8px var(--accent-2); }
-  h1 {
-    font-size: clamp(36px, 6vw, 58px);
-    line-height: 1.15; letter-spacing: -1px; font-weight: 800;
-    background: linear-gradient(90deg, #ffffff 0%, #b9c9ff 55%, #7fe8c8 100%);
-    -webkit-background-clip: text; background-clip: text; color: transparent;
-    margin-bottom: 16px;
-  }
-  .lead { color: var(--muted); font-size: 17px; max-width: 640px; margin-bottom: 30px; }
-  .lead strong { color: var(--text); font-weight: 600; }
-  .actions { display: flex; flex-wrap: wrap; gap: 14px; margin-bottom: 14px; }
-  .btn {
-    display: inline-flex; align-items: center; gap: 9px;
-    padding: 13px 24px; border-radius: 10px;
-    font-size: 15px; font-weight: 600;
-    transition: transform .15s ease, box-shadow .15s ease, background .15s ease;
-  }
-  .btn-primary {
-    background: linear-gradient(135deg, var(--accent), #3a6fe0);
-    color: #fff; box-shadow: 0 8px 26px rgba(79, 140, 255, .32);
-  }
-  .btn-primary:hover { transform: translateY(-2px); box-shadow: 0 12px 32px rgba(79, 140, 255, .45); }
-  .btn-ghost {
-    border: 1px solid var(--line); background: rgba(255, 255, 255, .03); color: var(--text);
-  }
-  .btn-ghost:hover { background: rgba(255, 255, 255, .07); }
-  .hint { font-size: 13px; color: var(--muted); }
-  .hint a { color: var(--accent); }
-  .hint a:hover { text-decoration: underline; }
-
-  /* 频谱装饰 */
-  .meter {
-    margin-top: 46px; height: 120px; border-radius: var(--radius);
-    background: linear-gradient(180deg, rgba(255,255,255,.05), rgba(255,255,255,.015));
-    border: 1px solid var(--line); position: relative; overflow: hidden;
-    display: flex; align-items: flex-end; gap: 4px; padding: 16px 18px;
-  }
-  .meter i {
-    flex: 1; border-radius: 3px 3px 0 0;
-    background: linear-gradient(180deg, var(--accent), rgba(79, 140, 255, .25));
-    animation: bounce 1.8s ease-in-out infinite;
-  }
-  .meter i:nth-child(odd) { background: linear-gradient(180deg, var(--accent-2), rgba(56, 214, 165, .2)); }
-  @keyframes bounce {
-    0%, 100% { height: 18%; } 50% { height: 92%; }
-  }
-  .meter::after {
-    content: ""; position: absolute; inset: 0;
-    background: repeating-linear-gradient(90deg, rgba(255,255,255,.03) 0 1px, transparent 1px 46px);
-    pointer-events: none;
-  }
-
-  /* 区块 */
-  section { padding: 42px 0; }
-  .sec-title { font-size: 13px; letter-spacing: 2px; color: var(--accent); text-transform: uppercase; margin-bottom: 10px; font-weight: 700; }
-  h2 { font-size: 26px; margin-bottom: 22px; letter-spacing: -.4px; }
-
-  .grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 16px; }
-  .card {
-    background: linear-gradient(180deg, var(--panel), var(--panel-2));
-    border: 1px solid var(--line); border-radius: var(--radius);
-    padding: 22px 20px;
-  }
-  .card .ico {
-    width: 38px; height: 38px; border-radius: 10px; margin-bottom: 14px;
-    display: flex; align-items: center; justify-content: center;
-    background: rgba(79, 140, 255, .14); color: var(--accent); font-size: 18px;
-  }
-  .card:nth-child(2) .ico, .card:nth-child(5) .ico { background: rgba(56, 214, 165, .13); color: var(--accent-2); }
-  .card:nth-child(4) .ico { background: rgba(245, 165, 36, .13); color: var(--warn); }
-  .card h3 { font-size: 15.5px; margin-bottom: 7px; }
-  .card p { font-size: 13.5px; color: var(--muted); }
-
-  /* 安装步骤 */
-  .steps { display: grid; grid-template-columns: repeat(3, 1fr); gap: 16px; counter-reset: step; }
-  .step {
-    position: relative; padding: 26px 20px 20px;
-    background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius);
-  }
-  .step::before {
-    counter-increment: step; content: counter(step);
-    position: absolute; top: -14px; left: 18px;
-    width: 30px; height: 30px; border-radius: 50%;
-    display: flex; align-items: center; justify-content: center;
-    font-size: 14px; font-weight: 700; color: #fff;
-    background: linear-gradient(135deg, var(--accent), #3a6fe0);
-    box-shadow: 0 6px 16px rgba(79, 140, 255, .35);
-  }
-  .step h3 { font-size: 15px; margin: 8px 0 7px; }
-  .step p { font-size: 13px; color: var(--muted); }
-  code {
-    font-family: Consolas, "Cascadia Code", monospace; font-size: 12.5px;
-    background: rgba(255, 255, 255, .07); border: 1px solid var(--line);
-    padding: 1px 6px; border-radius: 5px; color: #cfe0ff;
-    word-break: break-all;
-  }
-
-  /* 注意条 */
-  .note {
-    margin-top: 18px; display: flex; gap: 10px;
-    background: rgba(245, 165, 36, .08); border: 1px solid rgba(245, 165, 36, .25);
-    border-radius: 12px; padding: 13px 16px; font-size: 13.5px; color: #e9c98f;
-  }
-  .note.live { background: rgba(56, 214, 165, .07); border-color: rgba(56, 214, 165, .25); color: #a8e8d0; }
-  .note b { color: inherit; }
-
-  /* 页脚 */
-  footer {
-    border-top: 1px solid var(--line); margin-top: 30px;
-    padding: 26px 0 40px; font-size: 13px; color: var(--muted);
-    display: flex; flex-wrap: wrap; justify-content: space-between; gap: 10px;
-  }
-  footer a { color: var(--accent); }
-  footer a:hover { text-decoration: underline; }
-
-  @media (max-width: 760px) {
-    .grid, .steps { grid-template-columns: 1fr; }
-    .nav { display: none; }
-    .hero { padding-top: 34px; }
-  }
-</style>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>ClarityMeter by z7uQ — 清爽极简风实时频谱、响度与立体声监测 VST3</title>
+  <script src="https://cdn.tailwindcss.com/3.4.17"></script>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@500;600&display=swap" rel="stylesheet" />
+  <script>
+    tailwind.config = {
+      theme: {
+        extend: {
+          fontFamily: {
+            sans: ['Inter', '-apple-system', 'BlinkMacSystemFont', '"PingFang SC"', '"Microsoft YaHei"', 'sans-serif'],
+            mono: ['"JetBrains Mono"', 'ui-monospace', 'SFMono-Regular', 'monospace'],
+          },
+          colors: {
+            canvas: '#F4F7FA',
+            ink: '#0F172A',
+            muted: '#64748B',
+            line: '#DCE4EE',
+            brand: '#2563EB',
+            skyline: '#0EA5E9',
+            tealmeter: '#0D9488',
+            ambermeter: '#D97706',
+          },
+          boxShadow: {
+            card: '0 1px 2px rgba(15, 23, 42, 0.04), 0 8px 24px -12px rgba(15, 23, 42, 0.08)',
+            plugin: '0 24px 60px -18px rgba(15, 23, 42, 0.16), 0 0 0 1px rgba(15, 23, 42, 0.06)',
+          }
+        }
+      }
+    };
+  </script>
+  <style>
+    body {
+      background-color: #F4F7FA;
+      color: #0F172A;
+      -webkit-font-smoothing: antialiased;
+    }
+    .grid-bg {
+      background-image:
+        linear-gradient(to right, rgba(220, 228, 238, 0.55) 1px, transparent 1px),
+        linear-gradient(to bottom, rgba(220, 228, 238, 0.55) 1px, transparent 1px);
+      background-size: 40px 40px;
+    }
+    .tabular-nums {
+      font-variant-numeric: tabular-nums;
+    }
+  </style>
 </head>
-<body>
-<div class="wrap">
-  <header>
-    <div class="brand">
-      <svg viewBox="0 0 32 32" fill="none" aria-hidden="true">
-        <rect x="3" y="12" width="4" height="14" rx="2" fill="#4f8cff"/>
-        <rect x="10" y="6" width="4" height="20" rx="2" fill="#38d6a5"/>
-        <rect x="17" y="10" width="4" height="16" rx="2" fill="#4f8cff"/>
-        <rect x="24" y="15" width="4" height="11" rx="2" fill="#38d6a5"/>
-      </svg>
-      ClarityMeter
+<body class="font-sans antialiased selection:bg-blue-100 selection:text-blue-900">
+
+  <!-- Top Navigation -->
+  <header class="sticky top-0 z-40 border-b border-line/80 bg-white/85 backdrop-blur-md">
+    <div class="mx-auto flex h-16 max-w-6xl items-center justify-between px-4 sm:px-6">
+      <a href="#top" class="flex items-center gap-2.5 group">
+        <span class="flex h-8 w-8 items-center justify-center rounded-lg bg-brand text-white shadow-sm transition group-hover:bg-blue-700">
+          <svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round">
+            <path d="M4 16v-3M9 19V8M14 19V5M19 16v-5" />
+          </svg>
+        </span>
+        <span class="text-base font-bold tracking-tight text-ink">ClarityMeter</span>
+        <span class="hidden rounded-md border border-line bg-canvas px-2 py-0.5 text-[11px] font-semibold text-muted sm:inline-block">VST3</span>
+      </a>
+
+      <nav class="hidden items-center gap-7 text-sm font-medium text-muted md:flex">
+        <a href="#preview" class="transition hover:text-ink">实时预览</a>
+        <a href="#features" class="transition hover:text-ink">核心功能</a>
+        <a href="#install" class="transition hover:text-ink">安装指南</a>
+      </nav>
+
+      <div class="flex items-center gap-2.5">
+        <a href="https://github.com/uNo97/ClarityMeter" target="_blank" rel="noopener noreferrer"
+           class="inline-flex items-center gap-1.5 rounded-lg border border-line bg-white px-3.5 py-1.5 text-sm font-medium text-ink transition hover:border-slate-300 hover:bg-slate-50">
+          <svg class="h-4 w-4" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+            <path fill-rule="evenodd" clip-rule="evenodd" d="M12 2C6.477 2 2 6.484 2 12.017c0 4.425 2.865 8.18 6.839 9.504.5.092.682-.217.682-.483 0-.237-.008-.868-.013-1.703-2.782.605-3.369-1.343-3.369-1.343-.454-1.158-1.11-1.466-1.11-1.466-.908-.62.069-.608.069-.608 1.003.07 1.53 1.032 1.53 1.032.892 1.53 2.341 1.088 2.91.832.092-.647.35-1.088.636-1.338-2.22-.253-4.555-1.113-4.555-4.951 0-1.093.39-1.988 1.029-2.688-.103-.253-.446-1.272.098-2.65 0 0 .84-.27 2.75 1.026A9.564 9.564 0 0112 6.844c.85.004 1.705.115 2.504.337 1.909-1.296 2.747-1.027 2.747-1.027.546 1.379.202 2.398.1 2.651.64.7 1.028 1.595 1.028 2.688 0 3.848-2.339 4.695-4.566 4.943.359.309.678.92.678 1.855 0 1.338-.012 2.419-.012 2.747 0 .268.18.58.688.482A10.019 10.019 0 0022 12.017C22 6.484 17.522 2 12 2z" />
+          </svg>
+          <span>GitHub</span>
+        </a>
+        <a href="https://github.com/uNo97/ClarityMeter/releases" target="_blank" rel="noopener noreferrer"
+           class="inline-flex items-center gap-1.5 rounded-lg bg-brand px-3.5 py-1.5 text-sm font-semibold text-white shadow-sm transition hover:bg-blue-700">
+          免费下载
+        </a>
+      </div>
     </div>
-    <nav class="nav">
-      <a href="#features">功能</a>
-      <a href="#install">安装</a>
-      <a href="#download">下载</a>
-      <a href="https://github.com/uNo97/ClarityMeter" target="_blank" rel="noopener">GitHub</a>
-    </nav>
   </header>
 
-  <section class="hero">
-    <div class="badge"><span class="dot"></span> VST3 · Windows · 免费</div>
-    <h1>ClarityMeter</h1>
-    <p class="lead">
-      专为 <strong>FL Studio Master 轨</strong>设计的清爽极简风
-      <strong>实时频谱与响度监测 VST3 插件</strong>。基于 C++17 + JUCE 8 编写，
-      零染色直通、无额外延迟，让你一眼看清混音里的频谱与响度。
-    </p>
-    <div class="actions">
-      <a class="btn btn-primary" href="https://github.com/uNo97/ClarityMeter/releases/latest" target="_blank" rel="noopener">
-        下载 Windows 版 VST3
-      </a>
-      <a class="btn btn-ghost" href="https://github.com/uNo97/ClarityMeter" target="_blank" rel="noopener">
-        查看源码
-      </a>
-    </div>
-    <p class="hint">下载遇到问题？点这里看 <a href="https://github.com/uNo97/ClarityMeter/actions" target="_blank" rel="noopener">Actions 构建记录</a>。</p>
+  <!-- Hero Section -->
+  <section id="top" class="relative overflow-hidden border-b border-line/70">
+    <div class="grid-bg pointer-events-none absolute inset-0 opacity-60 [mask-image:linear-gradient(to_bottom,white,transparent_85%)]"></div>
 
-    <div class="meter" aria-hidden="true">
-      <i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i>
-      <i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i>
-      <i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i>
+    <div class="relative mx-auto max-w-6xl px-4 pb-16 pt-10 sm:px-6 sm:pt-14">
+      <div class="mx-auto max-w-4xl text-center">
+        <div class="mb-4 inline-flex items-center gap-2 rounded-full border border-blue-200/80 bg-white px-3.5 py-1 text-xs font-semibold text-brand shadow-sm">
+          <span class="h-1.5 w-1.5 rounded-full bg-tealmeter"></span>
+          <span>Windows 64-bit VST3 · 开源免费 · by z7uQ</span>
+        </div>
+
+        <h1 class="text-3xl font-extrabold tracking-tight text-ink sm:text-5xl lg:text-[48px] lg:leading-[1.15]">
+          一眼看清混音的<br class="sm:hidden" /><span class="text-brand whitespace-nowrap">频谱、响度与声场</span>
+        </h1>
+
+        <p class="mx-auto mt-5 max-w-2xl text-base leading-relaxed text-muted sm:text-lg">
+          专为 FL Studio 与现代 DAW Master 轨打造的清爽极简监测插件。基于 C++17 与 JUCE 8 原生编写，集成 4096 点 Mid/Side 频谱、ITU-R BS.1770-4 LUFS 响度表与实时立体声矢量示波器。
+        </p>
+
+        <div class="mt-8 flex flex-wrap items-center justify-center gap-3">
+          <a href="https://github.com/uNo97/ClarityMeter/releases" target="_blank" rel="noopener noreferrer"
+             class="inline-flex items-center gap-2 rounded-xl bg-brand px-6 py-3 text-sm font-semibold text-white shadow-sm transition hover:bg-blue-700">
+            <svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
+              <polyline points="7 10 12 15 17 10" />
+              <line x1="12" y1="15" x2="12" y2="3" />
+            </svg>
+            下载 Windows VST3
+          </a>
+          <a href="https://github.com/uNo97/ClarityMeter" target="_blank" rel="noopener noreferrer"
+             class="inline-flex items-center gap-2 rounded-xl border border-line bg-white px-5 py-3 text-sm font-semibold text-ink shadow-sm transition hover:border-slate-300 hover:bg-slate-50">
+            浏览 GitHub 源码
+          </a>
+          <a href="https://github.com/uNo97/ClarityMeter/actions" target="_blank" rel="noopener noreferrer"
+             class="inline-flex items-center gap-1.5 rounded-xl px-4 py-3 text-sm font-medium text-muted transition hover:text-ink">
+            查看 Actions 最新构建 →
+          </a>
+        </div>
+      </div>
+
+      <!-- Interactive Live Plugin Simulator -->
+      <div id="preview" class="mt-12 scroll-mt-24">
+        <div class="mb-3 flex flex-wrap items-center justify-between gap-2 px-1">
+          <div class="flex items-center gap-2 text-xs font-medium text-muted">
+            <span class="inline-block h-2 w-2 rounded-full bg-tealmeter animate-pulse"></span>
+            <span>交互式界面预览 — 可直接点击顶部按钮或将鼠标悬停在频谱上读数</span>
+          </div>
+          <div class="flex items-center gap-1.5 rounded-lg border border-line bg-white p-1 text-xs shadow-sm">
+            <span class="px-2 font-medium text-muted">模拟信号:</span>
+            <button type="button" data-preset="bounce" class="preset-btn rounded-md bg-brand px-2.5 py-1 font-semibold text-white transition">Future Bounce</button>
+            <button type="button" data-preset="piano" class="preset-btn rounded-md px-2.5 py-1 font-medium text-muted transition hover:text-ink">钢琴弦乐</button>
+            <button type="button" data-preset="wide" class="preset-btn rounded-md px-2.5 py-1 font-medium text-muted transition hover:text-ink">宽声场 Pad</button>
+          </div>
+        </div>
+
+        <!-- Plugin Window Frame -->
+        <div class="overflow-hidden rounded-2xl border border-line bg-canvas shadow-plugin">
+          <!-- Mock DAW Titlebar -->
+          <div class="flex items-center justify-between bg-[#2B3139] px-4 py-2 text-xs text-slate-300">
+            <div class="flex items-center gap-2">
+              <span class="h-2.5 w-2.5 rounded-full bg-slate-500"></span>
+              <span class="font-semibold text-white">ClarityMeter</span>
+              <span class="text-slate-400">(Master)</span>
+            </div>
+            <div class="font-mono text-[11px] text-slate-400">VST3 · 64-bit · 48 kHz</div>
+          </div>
+
+          <!-- Plugin Inner Canvas -->
+          <div class="p-3.5 sm:p-5">
+            <!-- Plugin Header Controls -->
+            <div class="mb-3.5 flex flex-wrap items-center justify-between gap-2.5">
+              <div class="flex items-baseline gap-2.5">
+                <span class="text-lg font-extrabold tracking-tight text-ink">ClarityMeter</span>
+                <span class="text-xs font-medium text-muted">Spectrum, LUFS &amp; Stereo</span>
+              </div>
+              <div class="flex flex-wrap items-center gap-1.5">
+                <button type="button" id="btnMonitor" class="rounded-md border border-line bg-[#EFF4FA] px-2.5 py-1 text-xs font-semibold text-ink transition hover:border-slate-300">Mon: ST</button>
+                <button type="button" id="btnMS" class="rounded-md bg-tealmeter px-2.5 py-1 text-xs font-semibold text-white transition">M/S</button>
+                <button type="button" id="btnSlope" class="rounded-md border border-line bg-[#EFF4FA] px-2.5 py-1 text-xs font-semibold text-ink transition hover:border-slate-300">Slope: +3 dB</button>
+                <button type="button" id="btnHold" class="rounded-md bg-brand px-2.5 py-1 text-xs font-semibold text-white transition">Peak Hold</button>
+                <button type="button" id="btnFreeze" class="rounded-md border border-line bg-[#EFF4FA] px-2.5 py-1 text-xs font-semibold text-ink transition hover:border-slate-300">Freeze</button>
+                <button type="button" id="btnReset" class="rounded-md border border-line bg-[#EFF4FA] px-2.5 py-1 text-xs font-semibold text-ink transition hover:border-slate-300">Reset</button>
+              </div>
+            </div>
+
+            <!-- Main Two-Column Plugin Body -->
+            <div class="grid grid-cols-1 gap-3.5 lg:grid-cols-12">
+              <!-- Left: FFT Spectrum Card -->
+              <div class="relative rounded-xl border border-line bg-white p-3 lg:col-span-8">
+                <div class="mb-1.5 flex items-center justify-between px-1 text-[11px] font-semibold text-muted">
+                  <span>REAL-TIME FFT SPECTRUM (4096-PT)</span>
+                  <div id="msLegend" class="flex items-center gap-3">
+                    <span class="flex items-center gap-1"><span class="inline-block h-2 w-2 rounded-sm bg-brand"></span>Mid</span>
+                    <span class="flex items-center gap-1"><span class="inline-block h-2 w-2 rounded-sm bg-tealmeter"></span>Side</span>
+                  </div>
+                </div>
+                <div class="relative h-[300px] w-full sm:h-[360px]">
+                  <canvas id="spectrumCanvas" class="h-full w-full cursor-crosshair block"></canvas>
+                </div>
+              </div>
+
+              <!-- Right: Loudness + Vectorscope + Level Meter -->
+              <div class="flex flex-col gap-3 lg:col-span-4">
+                <!-- Loudness Card -->
+                <div class="rounded-xl border border-line bg-white p-3.5">
+                  <div class="text-[10px] font-bold tracking-wider text-muted">INTEGRATED LUFS</div>
+                  <div class="mt-0.5 flex items-baseline gap-2">
+                    <span id="valInt" class="tabular-nums text-3xl font-extrabold tracking-tight text-ink">-9.4</span>
+                    <span class="text-xs font-medium text-muted">LUFS</span>
+                  </div>
+                  <div class="my-2.5 h-px bg-slate-100"></div>
+                  <div class="grid grid-cols-2 gap-2">
+                    <div>
+                      <div class="text-[10px] font-bold tracking-wider text-muted">SHORT-TERM</div>
+                      <div id="valShort" class="tabular-nums text-lg font-bold text-ink">-8.9</div>
+                    </div>
+                    <div>
+                      <div class="text-[10px] font-bold tracking-wider text-muted">MOMENTARY</div>
+                      <div id="valMom" class="tabular-nums text-lg font-bold text-ink">-8.2</div>
+                    </div>
+                  </div>
+                  <div class="my-2.5 h-px bg-slate-100"></div>
+                  <div class="flex items-center justify-between">
+                    <span class="text-[10px] font-bold tracking-wider text-muted">MAX PEAK</span>
+                    <span id="valPeak" class="tabular-nums text-sm font-bold text-ink">-0.6 dBFS</span>
+                  </div>
+                </div>
+
+                <!-- Stereo Field & Phase Card -->
+                <div class="rounded-xl border border-line bg-white p-3.5">
+                  <div class="mb-2 text-[10px] font-bold tracking-wider text-muted">STEREO FIELD (VECTORSCOPE)</div>
+                  <div class="relative h-[126px] w-full overflow-hidden rounded-lg border border-line bg-canvas">
+                    <canvas id="scopeCanvas" class="h-full w-full block"></canvas>
+                  </div>
+                  <div class="mt-2.5 flex items-center justify-between text-[10px] font-bold">
+                    <span class="tracking-wider text-muted">PHASE CORRELATION</span>
+                    <span id="valCorr" class="tabular-nums text-ink">+0.74</span>
+                  </div>
+                  <div class="relative mt-1 h-2.5 w-full overflow-hidden rounded bg-[#EFF4FA]">
+                    <div class="absolute left-1/2 top-0 bottom-0 z-10 w-px bg-slate-400"></div>
+                    <div id="corrBar" class="absolute top-0 bottom-0 rounded bg-brand transition-all duration-75" style="left: 50%; width: 37%;"></div>
+                  </div>
+                  <div class="mt-0.5 flex justify-between text-[9px] font-medium text-muted">
+                    <span>-1</span><span>0</span><span>+1</span>
+                  </div>
+                </div>
+
+                <!-- Stereo Peak Output Card -->
+                <div class="rounded-xl border border-line bg-white p-3.5">
+                  <div class="mb-2 text-[10px] font-bold tracking-wider text-muted">STEREO OUTPUT (dBFS)</div>
+                  <div class="space-y-1.5">
+                    <div class="flex items-center gap-2">
+                      <span class="w-3 text-[11px] font-bold text-muted">L</span>
+                      <div class="relative h-3.5 flex-1 overflow-hidden rounded bg-[#EFF4FA]">
+                        <div id="barL" class="h-full rounded bg-tealmeter transition-all duration-75" style="width: 78%;"></div>
+                      </div>
+                    </div>
+                    <div class="flex items-center gap-2">
+                      <span class="w-3 text-[11px] font-bold text-muted">R</span>
+                      <div class="relative h-3.5 flex-1 overflow-hidden rounded bg-[#EFF4FA]">
+                        <div id="barR" class="h-full rounded bg-tealmeter transition-all duration-75" style="width: 75%;"></div>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
     </div>
   </section>
 
-  <section id="features">
-    <div class="sec-title">Features</div>
-    <h2>它能做什么</h2>
-    <div class="grid">
-      <div class="card">
-        <div class="ico">∿</div>
-        <h3>实时 FFT 频谱分析</h3>
-        <p>4096 点 FFT、20 Hz–20 kHz 对数频率轴、Hann 窗平滑，支持 Flat / +3 dB/oct / +4.5 dB/oct 斜率、Peak Hold 与 Freeze。</p>
+  <!-- Features Section -->
+  <section id="features" class="mx-auto max-w-6xl scroll-mt-20 px-4 py-16 sm:px-6 sm:py-20">
+    <div class="max-w-2xl">
+      <p class="text-xs font-bold uppercase tracking-widest text-brand">核心能力</p>
+      <h2 class="mt-2 text-2xl font-extrabold tracking-tight text-ink sm:text-3xl">把母带监测最常用的四件事，浓缩在一张干净的画布里</h2>
+    </div>
+
+    <div class="mt-10 grid grid-cols-1 gap-5 sm:grid-cols-2">
+      <div class="rounded-2xl border border-line bg-white p-6 shadow-card">
+        <div class="mb-4 flex h-10 w-10 items-center justify-center rounded-xl bg-blue-50 text-brand">
+          <svg class="h-5 w-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <polyline points="22 12 18 12 15 21 9 3 6 12 2 12" />
+          </svg>
+        </div>
+        <h3 class="text-base font-bold text-ink">4096 点实时 FFT 频谱 + M/S 叠加</h3>
+        <p class="mt-2 text-sm leading-relaxed text-muted">
+          20 Hz – 20 kHz 对数频率轴与 Hann 窗平滑，支持 Flat / +3 dB / +4.5 dB/oct 听感斜率切换、Peak Hold 与 Freeze 冻结。悬停鼠标直接显示频率、对应音高（如 A4）与 dB 值，Mid/Side 双曲线一眼定位低频立体声发散。
+        </p>
       </div>
-      <div class="card">
-        <div class="ico">●</div>
-        <h3>鼠标悬停精准读数</h3>
-        <p>在频谱区移动鼠标，实时显示当前频率、对应音高（如 <code>440 Hz (A4)</code>）及 dB 值。</p>
+
+      <div class="rounded-2xl border border-line bg-white p-6 shadow-card">
+        <div class="mb-4 flex h-10 w-10 items-center justify-center rounded-xl bg-teal-50 text-tealmeter">
+          <svg class="h-5 w-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <circle cx="12" cy="12" r="9" />
+            <line x1="12" y1="3" x2="12" y2="21" />
+            <line x1="5.6" y1="5.6" x2="18.4" y2="18.4" />
+            <line x1="18.4" y1="5.6" x2="5.6" y2="18.4" />
+          </svg>
+        </div>
+        <h3 class="text-base font-bold text-ink">矢量声场示波器与立体声监听</h3>
+        <p class="mt-2 text-sm leading-relaxed text-muted">
+          实时绘制 Lissajous 立体声声场云团，配合 -1 至 +1 相位相关性表，快速发现手机外放反相抵消问题。顶部一键切换 ST / MONO / SIDE 监听模式，切换时自动高亮警示色，避免导出忘切回。
+        </p>
       </div>
-      <div class="card">
-        <div class="ico">LU</div>
-        <h3>ITU-R BS.1770-4 响度表</h3>
-        <p>K 加权响度测量，同时显示 Integrated、Short-Term（3 秒）、Momentary（400 ms）LUFS，带标准门限与一键 Reset。</p>
+
+      <div class="rounded-2xl border border-line bg-white p-6 shadow-card">
+        <div class="mb-4 flex h-10 w-10 items-center justify-center rounded-xl bg-sky-50 text-skyline">
+          <svg class="h-5 w-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M12 20V10" /><path d="M18 20V4" /><path d="M6 20v-4" />
+          </svg>
+        </div>
+        <h3 class="text-base font-bold text-ink">ITU-R BS.1770-4 K-加权响度表</h3>
+        <p class="mt-2 text-sm leading-relaxed text-muted">
+          内置标准双阶 K-加权滤波器与绝对/相对门限算法，同时呈现 Integrated（积分）、Short-Term（3 秒短期）与 Momentary（400 ms 瞬时）LUFS 读数，并附带 Max Peak 削波红警。
+        </p>
       </div>
-      <div class="card">
-        <div class="ico">LR</div>
-        <h3>立体声电平与相位</h3>
-        <p>L/R 实时电平条 + 峰值保持 + Max Peak 削波红警（≥ -0.3 dBFS），底部附带 -1 至 +1 相位相关性条。</p>
-      </div>
-      <div class="card">
-        <div class="ico">⇢</div>
-        <h3>零染色直通</h3>
-        <p>纯监测插件，不改动音频信号，无额外延迟，放心挂在 Master 轨。</p>
-      </div>
-      <div class="card">
-        <div class="ico">⌘</div>
-        <h3>开源 · 可自编译</h3>
-        <p>代码托管在 GitHub，支持 GitHub Actions 云端构建，也可以在本机用 CMake 编译。</p>
+
+      <div class="rounded-2xl border border-line bg-white p-6 shadow-card">
+        <div class="mb-4 flex h-10 w-10 items-center justify-center rounded-xl bg-slate-100 text-ink">
+          <svg class="h-5 w-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <rect x="4" y="4" width="16" height="16" rx="2" />
+            <rect x="9" y="9" width="6" height="6" />
+          </svg>
+        </div>
+        <h3 class="text-base font-bold text-ink">零染色直通，原生 C++ 轻量高效</h3>
+        <p class="mt-2 text-sm leading-relaxed text-muted">
+          音频线程无锁环形缓冲与零动态内存分配，FFT 与绘图全部卸载至 UI 线程执行；不改动任何音质、无额外延迟，支持自由拖拽缩放窗口，兼容 FL Studio、Ableton Live、Cubase 等 64 位 Windows 宿主。
+        </p>
       </div>
     </div>
   </section>
 
-  <section id="install">
-    <div class="sec-title">Install</div>
-    <h2>安装到 FL Studio</h2>
-    <div class="steps">
-      <div class="step">
-        <h3>放进 VST3 目录</h3>
-        <p>解压下载的压缩包，把整个 <code>ClarityMeter.vst3</code> 文件夹复制到 <code>C:\Program Files\Common Files\VST3\</code>。</p>
+  <!-- Install Guide -->
+  <section id="install" class="border-t border-line/80 bg-white">
+    <div class="mx-auto max-w-6xl scroll-mt-20 px-4 py-16 sm:px-6 sm:py-20">
+      <div class="max-w-2xl">
+        <p class="text-xs font-bold uppercase tracking-widest text-brand">安装指南</p>
+        <h2 class="mt-2 text-2xl font-extrabold tracking-tight text-ink sm:text-3xl">三步装进 FL Studio，30 秒开用</h2>
       </div>
-      <div class="step">
-        <h3>扫描插件</h3>
-        <p>打开 FL Studio → <b>Options → Manage plugins</b> → 点击 <b>Find installed plugins</b>，扫描完成后勾选 <b>ClarityMeter</b>。</p>
-      </div>
-      <div class="step">
-        <h3>加载到 Master 轨</h3>
-        <p>在混音台 <b>Master</b> 轨的插槽里加载 ClarityMeter，开始监测你的混音。</p>
+
+      <div class="mt-10 grid grid-cols-1 gap-5 md:grid-cols-3">
+        <div class="rounded-2xl border border-line bg-canvas/70 p-6">
+          <span class="inline-flex h-7 w-7 items-center justify-center rounded-full bg-brand text-xs font-bold text-white">1</span>
+          <h3 class="mt-4 text-base font-bold text-ink">获取 ClarityMeter.vst3</h3>
+          <p class="mt-2 text-sm leading-relaxed text-muted">
+            前往 GitHub Releases（或 Actions 最新构建产物）下载压缩包并解压，取出其中的 <code class="rounded bg-white px-1.5 py-0.5 font-mono text-xs text-ink border border-line">ClarityMeter.vst3</code>。
+          </p>
+        </div>
+
+        <div class="rounded-2xl border border-line bg-canvas/70 p-6">
+          <span class="inline-flex h-7 w-7 items-center justify-center rounded-full bg-brand text-xs font-bold text-white">2</span>
+          <h3 class="mt-4 text-base font-bold text-ink">复制到系统 VST3 目录</h3>
+          <p class="mt-2 text-sm leading-relaxed text-muted">
+            将其复制到 Windows 64 位默认 VST3 路径（如提示管理员权限，点击「继续」即可）：
+          </p>
+          <div class="mt-3 flex items-center justify-between gap-2 rounded-lg border border-line bg-white px-3 py-2">
+            <code id="vstPath" class="truncate font-mono text-xs text-ink">C:\Program Files\Common Files\VST3\</code>
+            <button type="button" id="copyPathBtn" class="shrink-0 rounded-md bg-[#EFF4FA] px-2.5 py-1 text-xs font-semibold text-brand transition hover:bg-blue-100">
+              复制
+            </button>
+          </div>
+        </div>
+
+        <div class="rounded-2xl border border-line bg-canvas/70 p-6">
+          <span class="inline-flex h-7 w-7 items-center justify-center rounded-full bg-brand text-xs font-bold text-white">3</span>
+          <h3 class="mt-4 text-base font-bold text-ink">在 FL Studio 中扫描加载</h3>
+          <p class="mt-2 text-sm leading-relaxed text-muted">
+            打开 FL Studio → 顶部菜单 <strong>Options → Manage plugins</strong> → 点击 <strong>Find installed plugins</strong>，搜索 <code class="rounded bg-white px-1.5 py-0.5 font-mono text-xs text-ink border border-line">ClarityMeter</code> 并加载到 Master 轨即可。
+          </p>
+        </div>
       </div>
     </div>
   </section>
 
-  <section id="download">
-    <div class="sec-title">Download</div>
-    <h2>获取最新版本</h2>
-    <div class="actions">
-      <a class="btn btn-primary" href="https://github.com/uNo97/ClarityMeter/releases/latest" target="_blank" rel="noopener">
-        前往 Releases 下载
-      </a>
-      <a class="btn btn-ghost" href="https://github.com/uNo97/ClarityMeter/actions" target="_blank" rel="noopener">
-        查看云端构建
-      </a>
+  <!-- Footer -->
+  <footer class="border-t border-line bg-canvas">
+    <div class="mx-auto flex max-w-6xl flex-col items-center justify-between gap-3 px-4 py-8 text-xs text-muted sm:flex-row sm:px-6">
+      <div class="flex items-center gap-2">
+        <span class="font-bold text-ink">ClarityMeter</span>
+        <span>·</span>
+        <span>Created by <span class="font-semibold text-ink">z7uQ</span></span>
+        <span>·</span>
+        <span>Built with C++17 &amp; JUCE 8</span>
+      </div>
+      <div class="flex items-center gap-5">
+        <a href="https://github.com/uNo97/ClarityMeter" target="_blank" rel="noopener noreferrer" class="transition hover:text-ink">GitHub 仓库</a>
+        <a href="https://github.com/uNo97/ClarityMeter/releases" target="_blank" rel="noopener noreferrer" class="transition hover:text-ink">Releases 下载</a>
+        <a href="https://github.com/uNo97/ClarityMeter/issues" target="_blank" rel="noopener noreferrer" class="transition hover:text-ink">反馈建议</a>
+      </div>
     </div>
-    <p class="hint">源码与问题反馈：<a href="https://github.com/uNo97/ClarityMeter" target="_blank" rel="noopener">github.com/uNo97/ClarityMeter</a></p>
-  </section>
-
-  <footer>
-    <span>© 2027 ClarityMeter · 由 uNo97 制作</span>
-    <span><a href="https://github.com/uNo97/ClarityMeter" target="_blank" rel="noopener">GitHub 仓库</a></span>
   </footer>
-</div>
+
+  <!-- Toast Notification -->
+  <div id="toast" class="pointer-events-none fixed bottom-6 left-1/2 z-50 -translate-x-1/2 translate-y-4 rounded-xl bg-ink px-4 py-2.5 text-xs font-semibold text-white opacity-0 shadow-lg transition-all duration-200">
+    已复制到剪贴板
+  </div>
+
+  <script>
+    (function () {
+      const spectrumCanvas = document.getElementById('spectrumCanvas');
+      const scopeCanvas = document.getElementById('scopeCanvas');
+      const sCtx = spectrumCanvas.getContext('2d');
+      const vCtx = scopeCanvas.getContext('2d');
+
+      const btnMonitor = document.getElementById('btnMonitor');
+      const btnMS = document.getElementById('btnMS');
+      const btnSlope = document.getElementById('btnSlope');
+      const btnHold = document.getElementById('btnHold');
+      const btnFreeze = document.getElementById('btnFreeze');
+      const btnReset = document.getElementById('btnReset');
+      const msLegend = document.getElementById('msLegend');
+
+      const valInt = document.getElementById('valInt');
+      const valShort = document.getElementById('valShort');
+      const valMom = document.getElementById('valMom');
+      const valPeak = document.getElementById('valPeak');
+      const valCorr = document.getElementById('valCorr');
+      const corrBar = document.getElementById('corrBar');
+      const barL = document.getElementById('barL');
+      const barR = document.getElementById('barR');
+
+      const toast = document.getElementById('toast');
+      const copyPathBtn = document.getElementById('copyPathBtn');
+      const vstPath = document.getElementById('vstPath');
+
+      // Simulator state
+      const state = {
+        preset: 'bounce',
+        monitorMode: 0, // 0=ST, 1=MONO, 2=SIDE
+        showMS: true,
+        slopeMode: 1,   // 0=Flat, 1=+3, 2=+4.5
+        showHold: true,
+        freeze: false,
+        t: 0,
+        hover: null,
+        maxPeak: -0.6,
+        intLufs: -9.4,
+      };
+
+      const NUM_PTS = 160;
+      const midCurve = new Float32Array(NUM_PTS).fill(-84);
+      const sideCurve = new Float32Array(NUM_PTS).fill(-84);
+      const holdCurve = new Float32Array(NUM_PTS).fill(-84);
+
+      const PRESETS = {
+        bounce: { baseLufs: -9.2, width: 0.58, corr: 0.72, subGain: 1.0, midGain: 0.85, highGain: 0.92, tempo: 2.13 },
+        piano:  { baseLufs: -15.4, width: 0.42, corr: 0.86, subGain: 0.35, midGain: 0.98, highGain: 0.55, tempo: 1.25 },
+        wide:   { baseLufs: -11.8, width: 0.92, corr: 0.36, subGain: 0.55, midGain: 0.76, highGain: 0.88, tempo: 1.55 },
+      };
+
+      function showToast(msg) {
+        toast.textContent = msg;
+        toast.classList.remove('opacity-0', 'translate-y-4');
+        toast.classList.add('opacity-100', 'translate-y-0');
+        clearTimeout(showToast._timer);
+        showToast._timer = setTimeout(() => {
+          toast.classList.add('opacity-0', 'translate-y-4');
+          toast.classList.remove('opacity-100', 'translate-y-0');
+        }, 1800);
+      }
+
+      copyPathBtn.addEventListener('click', () => {
+        const text = vstPath.textContent.trim();
+        if (navigator.clipboard && navigator.clipboard.writeText) {
+          navigator.clipboard.writeText(text).then(() => showToast('已复制 VST3 路径')).catch(() => fallbackCopy(text));
+        } else {
+          fallbackCopy(text);
+        }
+      });
+
+      function fallbackCopy(text) {
+        const ta = document.createElement('textarea');
+        ta.value = text;
+        ta.style.position = 'fixed';
+        ta.style.opacity = '0';
+        document.body.appendChild(ta);
+        ta.select();
+        try { document.execCommand('copy'); showToast('已复制 VST3 路径'); } catch (e) {}
+        document.body.removeChild(ta);
+      }
+
+      // Preset buttons
+      document.querySelectorAll('.preset-btn').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          state.preset = btn.dataset.preset;
+          document.querySelectorAll('.preset-btn').forEach((b) => {
+            b.className = 'preset-btn rounded-md px-2.5 py-1 font-medium text-muted transition hover:text-ink';
+          });
+          btn.className = 'preset-btn rounded-md bg-brand px-2.5 py-1 font-semibold text-white transition';
+          holdCurve.fill(-84);
+          state.intLufs = PRESETS[state.preset].baseLufs;
+          state.maxPeak = state.preset === 'bounce' ? -0.6 : (state.preset === 'piano' ? -3.2 : -1.4);
+        });
+      });
+
+      // Plugin controls
+      btnMonitor.addEventListener('click', () => {
+        state.monitorMode = (state.monitorMode + 1) % 3;
+        if (state.monitorMode === 0) {
+          btnMonitor.textContent = 'Mon: ST';
+          btnMonitor.className = 'rounded-md border border-line bg-[#EFF4FA] px-2.5 py-1 text-xs font-semibold text-ink transition hover:border-slate-300';
+        } else if (state.monitorMode === 1) {
+          btnMonitor.textContent = 'Mon: MONO';
+          btnMonitor.className = 'rounded-md bg-ambermeter px-2.5 py-1 text-xs font-semibold text-white transition';
+        } else {
+          btnMonitor.textContent = 'Mon: SIDE';
+          btnMonitor.className = 'rounded-md bg-tealmeter px-2.5 py-1 text-xs font-semibold text-white transition';
+        }
+      });
+
+      btnMS.addEventListener('click', () => {
+        state.showMS = !state.showMS;
+        btnMS.className = state.showMS
+          ? 'rounded-md bg-tealmeter px-2.5 py-1 text-xs font-semibold text-white transition'
+          : 'rounded-md border border-line bg-[#EFF4FA] px-2.5 py-1 text-xs font-semibold text-ink transition hover:border-slate-300';
+        msLegend.style.opacity = state.showMS ? '1' : '0.25';
+      });
+
+      btnSlope.addEventListener('click', () => {
+        state.slopeMode = (state.slopeMode + 1) % 3;
+        btnSlope.textContent = state.slopeMode === 0 ? 'Slope: Flat' : (state.slopeMode === 1 ? 'Slope: +3 dB' : 'Slope: +4.5 dB');
+        holdCurve.fill(-84);
+      });
+
+      btnHold.addEventListener('click', () => {
+        state.showHold = !state.showHold;
+        btnHold.className = state.showHold
+          ? 'rounded-md bg-brand px-2.5 py-1 text-xs font-semibold text-white transition'
+          : 'rounded-md border border-line bg-[#EFF4FA] px-2.5 py-1 text-xs font-semibold text-ink transition hover:border-slate-300';
+        if (!state.showHold) holdCurve.fill(-84);
+      });
+
+      btnFreeze.addEventListener('click', () => {
+        state.freeze = !state.freeze;
+        btnFreeze.className = state.freeze
+          ? 'rounded-md bg-brand px-2.5 py-1 text-xs font-semibold text-white transition'
+          : 'rounded-md border border-line bg-[#EFF4FA] px-2.5 py-1 text-xs font-semibold text-ink transition hover:border-slate-300';
+      });
+
+      btnReset.addEventListener('click', () => {
+        holdCurve.fill(-84);
+        state.intLufs = PRESETS[state.preset].baseLufs;
+        state.maxPeak = -6.0;
+        showToast('已重置峰值与响度积分');
+      });
+
+      // Hover readout
+      spectrumCanvas.addEventListener('mousemove', (e) => {
+        const rect = spectrumCanvas.getBoundingClientRect();
+        state.hover = { x: e.clientX - rect.left, y: e.clientY - rect.top };
+      });
+      spectrumCanvas.addEventListener('mouseleave', () => {
+        state.hover = null;
+      });
+
+      function resizeCanvases() {
+        const dpr = Math.min(window.devicePixelRatio || 1, 2);
+        [spectrumCanvas, scopeCanvas].forEach((c) => {
+          const rect = c.getBoundingClientRect();
+          if (rect.width > 0 && rect.height > 0) {
+            c.width = Math.round(rect.width * dpr);
+            c.height = Math.round(rect.height * dpr);
+            c.getContext('2d').setTransform(dpr, 0, 0, dpr, 0, 0);
+          }
+        });
+      }
+
+      window.addEventListener('resize', resizeCanvases);
+      resizeCanvases();
+
+      function freqToNote(freq) {
+        if (freq < 16) return '-';
+        const names = ['C', 'C#', 'D', 'D#', 'E', 'F', 'F#', 'G', 'G#', 'A', 'A#', 'B'];
+        const midi = Math.round(69 + 12 * Math.log2(freq / 440));
+        return names[((midi % 12) + 12) % 12] + (Math.floor(midi / 12) - 1);
+      }
+
+      function stepSimulation(dt) {
+        state.t += dt;
+        const p = PRESETS[state.preset];
+        const beat = Math.pow(Math.max(0, Math.sin(state.t * Math.PI * p.tempo)), 4);
+        const slopeVal = state.slopeMode === 0 ? 0 : (state.slopeMode === 1 ? 3.0 : 4.5);
+
+        if (!state.freeze) {
+          for (let i = 0; i < NUM_PTS; i++) {
+            const norm = i / (NUM_PTS - 1);
+            const freq = 20 * Math.pow(1000, norm);
+            const logF = Math.log2(freq / 1000);
+
+            // Realistic musical spectrum shape
+            const subBump = p.subGain * (18 + 10 * beat) * Math.exp(-Math.pow((norm - 0.14) / 0.08, 2));
+            const midBody = p.midGain * (15 + 4 * Math.sin(state.t * 2.3 + norm * 8)) * Math.exp(-Math.pow((norm - 0.48) / 0.22, 2));
+            const airTop  = p.highGain * (12 + 5 * Math.sin(state.t * 4.1 + i * 0.35)) * Math.exp(-Math.pow((norm - 0.80) / 0.14, 2));
+            const ripple  = 2.6 * Math.sin(i * 0.55 + state.t * 5.2) + 1.8 * Math.cos(i * 1.15 - state.t * 3.7);
+
+            let rawM = -52 + subBump + midBody + airTop + ripple - norm * 16;
+            const tilt = slopeVal * logF;
+            const targetM = Math.max(-84, Math.min(-2, rawM + tilt));
+            midCurve[i] += (targetM > midCurve[i] ? 0.38 : 0.14) * (targetM - midCurve[i]);
+
+            // Side curve: much lower in sub-bass (<120 Hz), wider in mids/highs
+            const sideMask = Math.max(0, Math.min(1, (norm - 0.22) * 2.6));
+            const sideDrop = state.monitorMode === 1 ? -40 : (-14 + p.width * 12);
+            const targetS = Math.max(-84, Math.min(-6, rawM + sideDrop * sideMask - (1 - sideMask) * 26 + tilt + 1.5 * Math.sin(i * 0.7 - state.t * 4.2)));
+            sideCurve[i] += (targetS > sideCurve[i] ? 0.35 : 0.14) * (targetS - sideCurve[i]);
+
+            if (state.showHold) {
+              if (midCurve[i] > holdCurve[i]) holdCurve[i] = midCurve[i];
+              else holdCurve[i] = Math.max(-84, holdCurve[i] - 0.08);
+            }
+          }
+        }
+
+        // Update numeric readouts
+        const mom = p.baseLufs + 1.4 * beat + 0.4 * Math.sin(state.t * 3.1);
+        const sht = p.baseLufs + 0.5 * Math.sin(state.t * 0.9);
+        state.intLufs += 0.02 * (p.baseLufs - state.intLufs);
+        const peakNow = Math.min(-0.2, p.baseLufs + 8.1 + 1.1 * beat);
+        if (peakNow > state.maxPeak) state.maxPeak = peakNow;
+
+        valInt.textContent = state.intLufs.toFixed(1);
+        valShort.textContent = sht.toFixed(1);
+        valMom.textContent = mom.toFixed(1);
+        valPeak.textContent = state.maxPeak.toFixed(1) + ' dBFS';
+        valPeak.className = state.maxPeak >= -0.3
+          ? 'tabular-nums text-sm font-bold text-red-600'
+          : 'tabular-nums text-sm font-bold text-ink';
+
+        const corrTarget = state.monitorMode === 1 ? 1.0 : (state.monitorMode === 2 ? -0.92 : p.corr + 0.09 * Math.sin(state.t * 2.4));
+        const corrClamped = Math.max(-1, Math.min(1, corrTarget));
+        valCorr.textContent = (corrClamped >= 0 ? '+' : '') + corrClamped.toFixed(2);
+        valCorr.className = corrClamped < 0 ? 'tabular-nums text-red-600' : 'tabular-nums text-ink';
+
+        if (corrClamped >= 0) {
+          corrBar.style.left = '50%';
+          corrBar.style.width = (corrClamped * 50).toFixed(1) + '%';
+          corrBar.className = 'absolute top-0 bottom-0 rounded bg-brand transition-all duration-75';
+        } else {
+          const w = Math.abs(corrClamped) * 50;
+          corrBar.style.left = (50 - w).toFixed(1) + '%';
+          corrBar.style.width = w.toFixed(1) + '%';
+          corrBar.className = 'absolute top-0 bottom-0 rounded bg-red-600 transition-all duration-75';
+        }
+
+        const levelL = Math.max(12, Math.min(96, 72 + 18 * beat + 4 * Math.sin(state.t * 7)));
+        const levelR = Math.max(12, Math.min(96, 70 + 17 * beat + 5 * Math.cos(state.t * 6.3)));
+        barL.style.width = levelL.toFixed(1) + '%';
+        barR.style.width = levelR.toFixed(1) + '%';
+        barL.className = levelL > 90 ? 'h-full rounded bg-ambermeter transition-all duration-75' : 'h-full rounded bg-tealmeter transition-all duration-75';
+        barR.className = levelR > 90 ? 'h-full rounded bg-ambermeter transition-all duration-75' : 'h-full rounded bg-tealmeter transition-all duration-75';
+      }
+
+      function drawSpectrum() {
+        const w = spectrumCanvas.clientWidth;
+        const h = spectrumCanvas.clientHeight;
+        if (w <= 0 || h <= 0) return;
+
+        sCtx.clearRect(0, 0, w, h);
+
+        const padL = 34, padR = 10, padT = 8, padB = 22;
+        const plotW = w - padL - padR;
+        const plotH = h - padT - padB;
+
+        const dbToY = (db) => padT + (1 - (db + 84) / 84) * plotH;
+        const freqToX = (f) => padL + (Math.log10(f / 20) / Math.log10(1000)) * plotW;
+
+        // Grid
+        sCtx.font = '500 10px Inter, sans-serif';
+        sCtx.lineWidth = 1;
+        for (let db = 0; db >= -84; db -= 12) {
+          const y = Math.round(dbToY(db)) + 0.5;
+          sCtx.strokeStyle = '#E6EDF5';
+          sCtx.beginPath();
+          sCtx.moveTo(padL, y);
+          sCtx.lineTo(padL + plotW, y);
+          sCtx.stroke();
+
+          sCtx.fillStyle = '#64748B';
+          sCtx.textAlign = 'right';
+          sCtx.fillText(String(db), padL - 6, y + 3);
+        }
+
+        const freqs = [30, 50, 100, 200, 500, 1000, 2000, 5000, 10000, 20000];
+        const labels = ['30', '50', '100', '200', '500', '1k', '2k', '5k', '10k', '20k'];
+        freqs.forEach((f, idx) => {
+          const x = Math.round(freqToX(f)) + 0.5;
+          sCtx.strokeStyle = '#E6EDF5';
+          sCtx.beginPath();
+          sCtx.moveTo(x, padT);
+          sCtx.lineTo(x, padT + plotH);
+          sCtx.stroke();
+
+          sCtx.fillStyle = '#64748B';
+          sCtx.textAlign = 'center';
+          sCtx.fillText(labels[idx], x, padT + plotH + 14);
+        });
+
+        sCtx.save();
+        sCtx.beginPath();
+        sCtx.rect(padL, padT, plotW, plotH);
+        sCtx.clip();
+
+        // Mid fill
+        const gradM = sCtx.createLinearGradient(0, padT, 0, padT + plotH);
+        gradM.addColorStop(0, 'rgba(37, 99, 235, 0.20)');
+        gradM.addColorStop(1, 'rgba(37, 99, 235, 0.02)');
+        sCtx.beginPath();
+        sCtx.moveTo(padL, padT + plotH);
+        for (let i = 0; i < NUM_PTS; i++) {
+          const x = padL + (i / (NUM_PTS - 1)) * plotW;
+          sCtx.lineTo(x, dbToY(midCurve[i]));
+        }
+        sCtx.lineTo(padL + plotW, padT + plotH);
+        sCtx.closePath();
+        sCtx.fillStyle = gradM;
+        sCtx.fill();
+
+        // Side curve
+        if (state.showMS) {
+          const gradS = sCtx.createLinearGradient(0, padT, 0, padT + plotH);
+          gradS.addColorStop(0, 'rgba(13, 148, 136, 0.16)');
+          gradS.addColorStop(1, 'rgba(13, 148, 136, 0.01)');
+          sCtx.beginPath();
+          sCtx.moveTo(padL, padT + plotH);
+          for (let i = 0; i < NUM_PTS; i++) {
+            const x = padL + (i / (NUM_PTS - 1)) * plotW;
+            sCtx.lineTo(x, dbToY(sideCurve[i]));
+          }
+          sCtx.lineTo(padL + plotW, padT + plotH);
+          sCtx.closePath();
+          sCtx.fillStyle = gradS;
+          sCtx.fill();
+
+          sCtx.beginPath();
+          for (let i = 0; i < NUM_PTS; i++) {
+            const x = padL + (i / (NUM_PTS - 1)) * plotW;
+            const y = dbToY(sideCurve[i]);
+            if (i === 0) sCtx.moveTo(x, y);
+            else sCtx.lineTo(x, y);
+          }
+          sCtx.strokeStyle = 'rgba(13, 148, 136, 0.9)';
+          sCtx.lineWidth = 1.45;
+          sCtx.stroke();
+        }
+
+        // Peak hold curve
+        if (state.showHold) {
+          sCtx.beginPath();
+          for (let i = 0; i < NUM_PTS; i++) {
+            const x = padL + (i / (NUM_PTS - 1)) * plotW;
+            const y = dbToY(holdCurve[i]);
+            if (i === 0) sCtx.moveTo(x, y);
+            else sCtx.lineTo(x, y);
+          }
+          sCtx.strokeStyle = 'rgba(14, 165, 233, 0.72)';
+          sCtx.lineWidth = 1.2;
+          sCtx.stroke();
+        }
+
+        // Mid stroke
+        sCtx.beginPath();
+        for (let i = 0; i < NUM_PTS; i++) {
+          const x = padL + (i / (NUM_PTS - 1)) * plotW;
+          const y = dbToY(midCurve[i]);
+          if (i === 0) sCtx.moveTo(x, y);
+          else sCtx.lineTo(x, y);
+        }
+        sCtx.strokeStyle = '#2563EB';
+        sCtx.lineWidth = 1.9;
+        sCtx.stroke();
+
+        sCtx.restore();
+
+        // Plot border
+        sCtx.strokeStyle = '#DCE4EE';
+        sCtx.lineWidth = 1;
+        sCtx.strokeRect(padL + 0.5, padT + 0.5, plotW - 1, plotH - 1);
+
+        // Hover crosshair
+        if (state.hover && state.hover.x >= padL && state.hover.x <= padL + plotW && state.hover.y >= padT && state.hover.y <= padT + plotH) {
+          const hx = state.hover.x;
+          const hy = state.hover.y;
+          sCtx.strokeStyle = 'rgba(100, 116, 139, 0.45)';
+          sCtx.beginPath();
+          sCtx.moveTo(padL, hy);
+          sCtx.lineTo(padL + plotW, hy);
+          sCtx.moveTo(hx, padT);
+          sCtx.lineTo(hx, padT + plotH);
+          sCtx.stroke();
+
+          const normX = (hx - padL) / plotW;
+          const freq = 20 * Math.pow(1000, normX);
+          const db = -84 + (1 - (hy - padT) / plotH) * 84;
+          const fStr = freq >= 1000 ? (freq / 1000).toFixed(2) + ' kHz' : Math.round(freq) + ' Hz';
+          const badge = `${fStr} (${freqToNote(freq)})   ${db.toFixed(1)} dB`;
+
+          const bw = 176, bh = 24;
+          let bx = hx + 10, by = hy - 30;
+          if (bx + bw > padL + plotW - 4) bx = hx - bw - 10;
+          if (by < padT + 4) by = hy + 10;
+
+          sCtx.fillStyle = 'rgba(15, 23, 42, 0.92)';
+          sCtx.beginPath();
+          sCtx.roundRect(bx, by, bw, bh, 5);
+          sCtx.fill();
+
+          sCtx.fillStyle = '#FFFFFF';
+          sCtx.font = '500 11px Inter, sans-serif';
+          sCtx.textAlign = 'center';
+          sCtx.fillText(badge, bx + bw / 2, by + 15.5);
+        }
+      }
+
+      function drawScope() {
+        const w = scopeCanvas.clientWidth;
+        const h = scopeCanvas.clientHeight;
+        if (w <= 0 || h <= 0) return;
+
+        vCtx.clearRect(0, 0, w, h);
+        const cx = w * 0.5;
+        const cy = h * 0.52;
+        const rad = Math.min(w, h) * 0.41;
+        const diag = rad * 0.7071;
+
+        vCtx.strokeStyle = '#E2E8F0';
+        vCtx.lineWidth = 1;
+        vCtx.beginPath();
+        vCtx.arc(cx, cy, rad, 0, Math.PI * 2);
+        vCtx.moveTo(cx, cy - rad); vCtx.lineTo(cx, cy + rad);
+        vCtx.moveTo(cx - rad, cy); vCtx.lineTo(cx + rad, cy);
+        vCtx.moveTo(cx - diag, cy - diag); vCtx.lineTo(cx + diag, cy + diag);
+        vCtx.moveTo(cx + diag, cy - diag); vCtx.lineTo(cx - diag, cy + diag);
+        vCtx.stroke();
+
+        vCtx.fillStyle = '#64748B';
+        vCtx.font = '700 9.5px Inter, sans-serif';
+        vCtx.textAlign = 'center';
+        vCtx.fillText('M', cx, cy - rad - 3);
+        vCtx.fillText('L', cx - diag - 8, cy - diag - 2);
+        vCtx.fillText('R', cx + diag + 8, cy - diag - 2);
+
+        // Lissajous stereo cloud
+        const p = PRESETS[state.preset];
+        const widthFactor = state.monitorMode === 1 ? 0.02 : (state.monitorMode === 2 ? 1.1 : p.width);
+        const midFactor = state.monitorMode === 2 ? 0.08 : 0.85;
+
+        vCtx.beginPath();
+        const steps = 180;
+        for (let i = 0; i < steps; i++) {
+          const ph = state.t * 9.5 + i * 0.14;
+          const m = midFactor * (0.52 * Math.sin(ph) + 0.34 * Math.sin(ph * 2.03 + 0.7) + 0.14 * Math.cos(ph * 3.7));
+          const s = widthFactor * (0.48 * Math.sin(ph * 1.47 + 1.1) + 0.32 * Math.cos(ph * 2.81) + 0.2 * Math.sin(ph * 4.3));
+          const px = cx + Math.tanh(s * 1.1) * rad;
+          const py = cy - Math.tanh(m * 1.1) * rad;
+          if (i === 0) vCtx.moveTo(px, py);
+          else vCtx.lineTo(px, py);
+        }
+        vCtx.strokeStyle = 'rgba(37, 99, 235, 0.65)';
+        vCtx.lineWidth = 1.25;
+        vCtx.stroke();
+      }
+
+      let last = performance.now();
+      function loop(now) {
+        const dt = Math.min(0.05, (now - last) / 1000);
+        last = now;
+        stepSimulation(dt);
+        drawSpectrum();
+        drawScope();
+        requestAnimationFrame(loop);
+      }
+      requestAnimationFrame(loop);
+    })();
+  </script>
 </body>
 </html>
-
